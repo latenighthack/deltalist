@@ -428,8 +428,86 @@ runs a `mingwX64` test executable under Wine (Docker, or `WINE_TEST_NATIVE=1` wi
 Build the executables with `./gradlew :deltalist-native:linkDebugTestLinuxX64` and
 `:deltalist-native:linkDebugTestMingwX64`.
 
-**Platform adapters.** The Qt (C++) and WinUI (C#) list adapters are planned follow-up work and are
-not in this repository yet. Until then, a host can use the C ABI above directly.
+**WinUI.** The adapter lives in `deltalist-winui/` and ships as two NuGet packages, versioned with
+`VERSION_NAME` (see PUBLISHING.md). `Latenighthack.DeltaList.Core` (net8.0, no UI dependency) holds the
+`LibraryImport` bindings to the C ABI, `DeltaCollection`, `DeltaSlot`, `ViewModelCollection<TRow>`,
+`SectionedDeltaCollection` and `DeltaSection`. `Latenighthack.DeltaList.WinUI` (net8.0-windows10.0.19041.0, WinUI 3)
+adds the `DeltaList.Enabled` attached property, `DeltaSlotTemplateSelector` and `DeltaGrouping`. Declare the
+namespace and bind a list:
+
+```xml
+xmlns:dl="using:Latenighthack.DeltaList.WinUI"
+
+<ListView ItemsSource="{x:Bind ViewModel.Results}"
+          dl:DeltaList.Enabled="True"
+          ItemTemplateSelector="{StaticResource SearchResultsTemplateSelector}" />
+```
+
+Initialize once on the UI thread, before any list is collected:
+
+```csharp
+DeltaListWinUI.Initialize(DispatcherQueue.GetForCurrentThread());
+```
+
+The native library is your app's own Kotlin/Native shared library (see above). Name it with the
+`DeltaListNativeLibrary` MSBuild property, which Core's `build/` targets turn into a runtime option, or pass it as
+`Initialize(queue, nativeLibrary)`.
+
+```xml
+<PropertyGroup>
+  <DeltaListNativeLibrary>myapp_native.dll</DeltaListNativeLibrary>
+</PropertyGroup>
+```
+
+A `DeltaCollection` is an `IList` of `DeltaSlot`, one per position. A slot has `Kind` (the row kind, `-1` while not
+loaded), `Key` (the stable key), `IsLoaded` and `Value`. Templates bind to `Value`; placeholders bind to `IsLoaded`.
+`DeltaSlotTemplateSelector` picks a template from `Kind` without leasing the row: set `PlaceholderTemplate` for unloaded
+slots, `DefaultTemplate` as a fallback, and a `KindTemplate` entry per kind (or subclass it and override
+`SelectTemplateForKind`):
+
+```xml
+<dl:DeltaSlotTemplateSelector x:Key="SearchResultsTemplateSelector" PlaceholderTemplate="{StaticResource Placeholder}">
+  <dl:KindTemplate Kind="0" Template="{StaticResource Message}" />
+</dl:DeltaSlotTemplateSelector>
+```
+
+**Leases.** The binding owns every lease. When a container is realized it leases the row and `Value` is created from
+the item; when it is recycled or the control unloads, the lease is released. Apps and basekit never acquire or release,
+and the collection's indexer never pins: it returns the cached slot for a position. The realized range is also
+reported as a visible range, which requests unloaded positions. `ViewModelCollection<TRow>` is the base for generated
+lists: it creates a `TRow` when a slot is realized and disposes it (when `IDisposable`) on unrealize, removal or
+`Dispose`. It has no map, filter or sort.
+
+**Sectioned lists.** `SectionedDeltaCollection` holds `DeltaSection` objects, each with a `Header` slot and the rows.
+Group a ListView or GridView with `DeltaGrouping.CreateViewSource` (a `CollectionViewSource` with
+`IsSourceGrouped="True"` over the `SectionedDeltaCollection`) and give the `GroupStyle` a header template bound to `Header.Value`. The collection pins headers itself, so
+the binding never leases them, and headers are sticky by default (the `ItemsStackPanel` default).
+
+```xml
+<ListView ItemsSource="{x:Bind GroupedResults}" dl:DeltaList.Enabled="True"
+          ItemTemplateSelector="{StaticResource RowSelector}">
+  <ListView.GroupStyle>
+    <GroupStyle>
+      <GroupStyle.HeaderTemplate>
+        <DataTemplate><TextBlock Text="{Binding Header.Value.Title}" /></DataTemplate>
+      </GroupStyle.HeaderTemplate>
+    </GroupStyle>
+  </ListView.GroupStyle>
+</ListView>
+```
+
+`ItemsRepeater` is supported by the same `DeltaList.Enabled` property. Rows expose `PositionInSet` and `SizeOfSet` to
+UI Automation, so screen readers announce "item 3 of 40" and not the number of realized containers.
+
+**Events.** Each native `insert`, `remove`, `update` and `move` becomes one `INotifyCollectionChanged` event for a
+single item, in running coordinates, so the control keeps scroll position and container identity. `Reload` raises
+`Reset`. `MoveMode` (`Move` or `RemoveAdd`, per collection, with `DeltaCollection.DefaultMoveMode` for new ones)
+chooses between a `Move` event and a `Remove` followed by an `Add` of the same slot. `Move` is the default; whether the
+WinUI controls accept it is verified by the Windows CI job, and the default may change to `RemoveAdd`.
+Failures arrive on `Failed` and `Error`.
+
+**Platform adapters.** The Qt (C++) list adapter is planned follow-up work and is not in this repository
+yet. The WinUI (C#) adapter is in `deltalist-winui/`; see **WinUI** above. Until the Qt adapter lands, a host can use the C ABI above directly.
 
 ### Delivery and ownership contracts
 

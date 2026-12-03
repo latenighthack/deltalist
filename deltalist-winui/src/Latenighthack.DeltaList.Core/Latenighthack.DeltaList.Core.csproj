@@ -6,7 +6,8 @@
     <RootNamespace>Latenighthack.DeltaList</RootNamespace>
     <PackageId>Latenighthack.DeltaList.Core</PackageId>
     <IsAotCompatible>true</IsAotCompatible>
-    <NoWarn>$(NoWarn);NU5129</NoWarn> <!-- packaging readme advice from newer SDKs -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn> <!-- member-level docs only where a contract is non-obvious; the types carry the XML docs -->
+    <Description>Bindings and observable collections that expose a deltalist (Kotlin Multiplatform) to .NET through the deltalist C ABI. Includes the DeltaListNativeLibrary MSBuild property.</Description>
   </PropertyGroup>
 
   <ItemGroup>

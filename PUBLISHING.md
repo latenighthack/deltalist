@@ -156,3 +156,19 @@ release workflow):
   -Dmaven.repo.local=/tmp/dl-scratch-m2 -PRELEASE_SIGNING_ENABLED=false \
   --no-configuration-cache -x javaDocReleaseGeneration
 ```
+
+## NuGet packages (WinUI)
+
+`deltalist-winui/` produces two NuGet packages, `Latenighthack.DeltaList.Core` (net8.0) and
+`Latenighthack.DeltaList.WinUI` (net8.0-windows10.0.19041.0, depends on Core and `Microsoft.WindowsAppSDK`). Both take
+their version from `VERSION_NAME` in `gradle.properties`, read by `deltalist-winui/Directory.Build.props`; override it
+with `-p:Version=`. As with the Maven artifacts, do not republish different bytes under the same version.
+
+```bash
+cd deltalist-winui
+dotnet pack src/Latenighthack.DeltaList.Core -c Release -o /tmp/dl-nupkg          # any OS
+dotnet pack src/Latenighthack.DeltaList.WinUI -c Release -o /tmp/dl-nupkg         # Windows only (PRI and XAML tasks)
+```
+
+The packages are packed by CI as workflow artifacts only. No NuGet feed is configured and nothing pushes them; choosing
+a feed (nuget.org or another) and its API key is left to the owner and is a separate step from local validation.

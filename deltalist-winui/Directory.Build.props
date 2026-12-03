@@ -6,5 +6,39 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true' or '$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
+
+  <!-- Package version: the repository's VERSION_NAME (gradle.properties), overridable with -p:Version=. -->
+  <PropertyGroup>
+    <DeltaListGradleProperties>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../gradle.properties'))</DeltaListGradleProperties>
+    <DeltaListGradleText Condition="Exists('$(DeltaListGradleProperties)')">$([System.IO.File]::ReadAllText('$(DeltaListGradleProperties)'))</DeltaListGradleText>
+    <DeltaListVersionName>$([System.Text.RegularExpressions.Regex]::Match('$(DeltaListGradleText)', '(?m)^VERSION_NAME=([^\r\n]+)').Groups[1].Value.Trim())</DeltaListVersionName>
+    <Version Condition="'$(Version)' == '' and '$(DeltaListVersionName)' != ''">$(DeltaListVersionName)</Version>
+  </PropertyGroup>
+
+  <!-- Package metadata and symbols, shared by both packages. -->
+  <PropertyGroup>
+    <Authors>Mike Roberts</Authors>
+    <Company>Late Night Hack</Company>
+    <Copyright>Copyright 2026 Mike Roberts</Copyright>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/mproberts/deltalist</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/mproberts/deltalist.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>deltalist;list;collection;winui;kotlin-native;incremental</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="!$(MSBuildProjectName.EndsWith('.Tests'))">
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(IsPackable)' != 'false' and '$(MSBuildProjectName)' != '' and !$(MSBuildProjectName.EndsWith('.Tests'))">
+    <None Include="$(MSBuildThisFileDirectory)README.nuget.md" Pack="true" PackagePath="README.md" Visible="false" />
+  </ItemGroup>
 </Project>
