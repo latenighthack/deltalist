@@ -38,7 +38,16 @@ kotlin {
         }
     }
 
+    // Desktop (Qt, WinUI) targets: compiled as klibs for :demo-native, which builds the one shared library.
+    linuxX64()
+    linuxArm64()
+    mingwX64()
+
     sourceSets {
+        // randomUUID() for the non-Apple native targets (Apple uses NSUUID in appleMain).
+        listOf("linuxX64Main", "linuxArm64Main", "mingwX64Main").forEach { name ->
+            getByName(name).kotlin.srcDir("src/desktopMain/kotlin")
+        }
         commonMain.dependencies {
             api(project(":deltalist-core"))
             api(libs.kotlinx.coroutines.core)
