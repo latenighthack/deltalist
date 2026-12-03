@@ -1,0 +1,42 @@
+<Application
+    x:Class="DeltaList.Demo.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:dl="using:Latenighthack.DeltaList.WinUI">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- Templates bind to DeltaSlot.Value (the row object the collection built from the leased item). -->
+            <DataTemplate x:Key="ItemTemplate">
+                <TextBlock Text="{Binding Value.Title}" Margin="12,10" />
+            </DataTemplate>
+
+            <DataTemplate x:Key="EmptyTemplate">
+                <TextBlock Text="{Binding Value.Message}" Margin="12,32" Opacity="0.6"
+                           HorizontalAlignment="Center" />
+            </DataTemplate>
+
+            <!-- Shown for unloaded slots (kind -1); the slot's IsLoaded flips when the page arrives and the row is
+                 re-templated by the adapter. -->
+            <DataTemplate x:Key="PlaceholderTemplate">
+                <StackPanel Orientation="Horizontal" Spacing="12" Margin="12,10" Opacity="0.5"
+                            Tag="{Binding IsLoaded}">
+                    <ProgressRing IsActive="True" Width="16" Height="16" />
+                    <TextBlock Text="Loading..." />
+                </StackPanel>
+            </DataTemplate>
+
+            <dl:DeltaSlotTemplateSelector x:Key="ItemSelector" PlaceholderTemplate="{StaticResource PlaceholderTemplate}">
+                <dl:KindTemplate Kind="0" Template="{StaticResource ItemTemplate}" />
+            </dl:DeltaSlotTemplateSelector>
+
+            <dl:DeltaSlotTemplateSelector x:Key="EmptyRowSelector" PlaceholderTemplate="{StaticResource PlaceholderTemplate}">
+                <dl:KindTemplate Kind="0" Template="{StaticResource ItemTemplate}" />
+                <dl:KindTemplate Kind="1" Template="{StaticResource EmptyTemplate}" />
+            </dl:DeltaSlotTemplateSelector>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

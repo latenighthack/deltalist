@@ -1,0 +1,16 @@
+<Window
+    x:Class="DeltaList.Demo.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="deltalist WinUI demo">
+    <NavigationView x:Name="Nav" IsBackButtonVisible="Collapsed" IsSettingsVisible="False"
+                    PaneDisplayMode="Left" SelectionChanged="OnSelectionChanged">
+        <NavigationView.MenuItems>
+            <NavigationViewItem Content="Flat" Tag="flat" />
+            <NavigationViewItem Content="Paginated" Tag="paginated" />
+            <NavigationViewItem Content="Sectioned" Tag="sectioned" />
+            <NavigationViewItem Content="Empty row" Tag="empty" />
+        </NavigationView.MenuItems>
+        <Frame x:Name="ContentFrame" />
+    </NavigationView>
+</Window>

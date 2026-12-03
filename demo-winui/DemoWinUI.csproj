@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>DeltaList.Demo</RootNamespace>
+    <AssemblyName>DeltaListDemoWinUI</AssemblyName>
+    <Platforms>x64</Platforms>
+    <Platform Condition="'$(Platform)' == ''">x64</Platform>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LangVersion>12</LangVersion>
+    <IsPackable>false</IsPackable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <!-- The app's own Kotlin/Native shared library (deltalist + demo-core + demo exports in one binary). -->
+    <!-- TODO(demo-native): confirm the library file name once demo-native is built. -->
+    <DemoNativeLibraryName>deltalist_demo.dll</DemoNativeLibraryName>
+    <DeltaListNativeLibrary>$(DemoNativeLibraryName)</DeltaListNativeLibrary>
+    <!-- TODO(demo-native): CI sets this to the built mingwX64 shared library, for example -p:DemoNativeLibraryPath=C:\path\to\deltalist_demo.dll -->
+    <DemoNativeLibraryPath Condition="'$(DemoNativeLibraryPath)' == ''"></DemoNativeLibraryPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.250108002" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.22621.756" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\deltalist-winui\src\Latenighthack.DeltaList.Core\Latenighthack.DeltaList.Core.csproj" />
+    <ProjectReference Include="..\deltalist-winui\src\Latenighthack.DeltaList.WinUI\Latenighthack.DeltaList.WinUI.csproj" />
+  </ItemGroup>
+
+  <!-- Project references do not import the package's build/ targets, which turn DeltaListNativeLibrary into a runtime option. -->
+  <Import Project="..\deltalist-winui\src\Latenighthack.DeltaList.Core\build\Latenighthack.DeltaList.Core.targets" />
+
+  <ItemGroup Condition="'$(DemoNativeLibraryPath)' != '' and Exists('$(DemoNativeLibraryPath)')">
+    <None Include="$(DemoNativeLibraryPath)" Link="$(DemoNativeLibraryName)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="WarnMissingDemoNative" BeforeTargets="Build" Condition="'$(DemoNativeLibraryPath)' == '' or !Exists('$(DemoNativeLibraryPath)')">
+    <Warning Text="DemoNativeLibraryPath is not set to an existing file; $(DemoNativeLibraryName) will not be copied and the app fails at startup." />
+  </Target>
+
+</Project>
