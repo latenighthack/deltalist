@@ -18,7 +18,7 @@ static void (*s_dl_handle_release)(dl_handle*);
 static const char* (*s_dl_error_message)(dl_error*);
 static int32_t (*s_dl_error_kind)(dl_error*);
 static void (*s_dl_error_release)(dl_error*);
-static void (*s_dl_view_key_into)(dl_view*, int64_t, dl_value*);
+static void (*s_dl_view_key)(dl_view*, int64_t, dl_value*);
 
 static dl_lease* (*s_dl_view_acquire)(dl_view*, int64_t);
 static dl_handle* (*s_dl_lease_item)(dl_lease*);
@@ -37,12 +37,12 @@ static dl_sview* (*s_dl_sectioned_collect)(dl_slist*, const dl_sectioned_callbac
 static void (*s_dl_sview_release)(dl_sview*);
 static void (*s_dl_slist_release)(dl_slist*);
 static int64_t (*s_dl_sview_section_count)(dl_sview*);
-static void (*s_dl_sview_section_key_into)(dl_sview*, int64_t, dl_value*);
+static void (*s_dl_sview_section_key)(dl_sview*, int64_t, dl_value*);
 static int32_t (*s_dl_sview_header_kind)(dl_sview*, int64_t);
 static int64_t (*s_dl_sview_item_count)(dl_sview*, int64_t);
 static dl_slot (*s_dl_sview_item_slot)(dl_sview*, int64_t, int64_t);
 static int32_t (*s_dl_sview_item_kind)(dl_sview*, int64_t, int64_t);
-static void (*s_dl_sview_item_key_into)(dl_sview*, int64_t, int64_t, dl_value*);
+static void (*s_dl_sview_item_key)(dl_sview*, int64_t, int64_t, dl_value*);
 static dl_lease* (*s_dl_sview_acquire_header)(dl_sview*, int64_t);
 static dl_lease* (*s_dl_sview_acquire_item)(dl_sview*, int64_t, int64_t);
 static void (*s_dl_sview_request_item)(dl_sview*, int64_t, int64_t);
@@ -53,7 +53,7 @@ void dl_handle_release(dl_handle* h) { s_dl_handle_release(h); }
 const char* dl_error_message(dl_error* e) { return s_dl_error_message(e); }
 int32_t dl_error_kind(dl_error* e) { return s_dl_error_kind(e); }
 void dl_error_release(dl_error* e) { s_dl_error_release(e); }
-void dl_view_key_into(dl_view* v, int64_t i, dl_value* out) { s_dl_view_key_into(v, i, out); }
+void dl_view_key(dl_view* v, int64_t i, dl_value* out) { s_dl_view_key(v, i, out); }
 
 dl_view* dl_list_collect(dl_list* l, const dl_list_callbacks* c, void* ctx) { return s_dl_list_collect(l, c, ctx); }
 void dl_view_release(dl_view* v) { s_dl_view_release(v); }
@@ -71,12 +71,12 @@ dl_sview* dl_sectioned_collect(dl_slist* l, const dl_sectioned_callbacks* c, voi
 void dl_sview_release(dl_sview* v) { s_dl_sview_release(v); }
 void dl_slist_release(dl_slist* l) { s_dl_slist_release(l); }
 int64_t dl_sview_section_count(dl_sview* v) { return s_dl_sview_section_count(v); }
-void dl_sview_section_key_into(dl_sview* v, int64_t s, dl_value* out) { s_dl_sview_section_key_into(v, s, out); }
+void dl_sview_section_key(dl_sview* v, int64_t s, dl_value* out) { s_dl_sview_section_key(v, s, out); }
 int32_t dl_sview_header_kind(dl_sview* v, int64_t s) { return s_dl_sview_header_kind(v, s); }
 int64_t dl_sview_item_count(dl_sview* v, int64_t s) { return s_dl_sview_item_count(v, s); }
 dl_slot dl_sview_item_slot(dl_sview* v, int64_t s, int64_t i) { return s_dl_sview_item_slot(v, s, i); }
 int32_t dl_sview_item_kind(dl_sview* v, int64_t s, int64_t i) { return s_dl_sview_item_kind(v, s, i); }
-void dl_sview_item_key_into(dl_sview* v, int64_t s, int64_t i, dl_value* out) { s_dl_sview_item_key_into(v, s, i, out); }
+void dl_sview_item_key(dl_sview* v, int64_t s, int64_t i, dl_value* out) { s_dl_sview_item_key(v, s, i, out); }
 dl_lease* dl_sview_acquire_header(dl_sview* v, int64_t s) { return s_dl_sview_acquire_header(v, s); }
 dl_lease* dl_sview_acquire_item(dl_sview* v, int64_t s, int64_t i) { return s_dl_sview_acquire_item(v, s, i); }
 void dl_sview_request_item(dl_sview* v, int64_t s, int64_t i) { s_dl_sview_request_item(v, s, i); }
@@ -91,7 +91,7 @@ int dl_test_bind(const char* name, void* fn) {
     DL_BIND(dl_error_message)
     DL_BIND(dl_error_kind)
     DL_BIND(dl_error_release)
-    DL_BIND(dl_view_key_into)
+    DL_BIND(dl_view_key)
     DL_BIND(dl_list_collect)
     DL_BIND(dl_view_release)
     DL_BIND(dl_list_release)
@@ -107,12 +107,12 @@ int dl_test_bind(const char* name, void* fn) {
     DL_BIND(dl_sview_release)
     DL_BIND(dl_slist_release)
     DL_BIND(dl_sview_section_count)
-    DL_BIND(dl_sview_section_key_into)
+    DL_BIND(dl_sview_section_key)
     DL_BIND(dl_sview_header_kind)
     DL_BIND(dl_sview_item_count)
     DL_BIND(dl_sview_item_slot)
     DL_BIND(dl_sview_item_kind)
-    DL_BIND(dl_sview_item_key_into)
+    DL_BIND(dl_sview_item_key)
     DL_BIND(dl_sview_acquire_header)
     DL_BIND(dl_sview_acquire_item)
     DL_BIND(dl_sview_request_item)

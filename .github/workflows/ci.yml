@@ -70,8 +70,30 @@ jobs:
       - name: Run common tests on linuxX64
         run: ./gradlew :deltalist-core:linuxX64Test --stacktrace
 
+      - name: Run desktop C ABI tests on linuxX64
+        run: ./gradlew :deltalist-native:linuxX64Test --stacktrace
+
+      - name: Check deltalist.h functions are exported by the shared library
+        run: ./gradlew :deltalist-native:checkDeltalistExports --stacktrace
+
       - name: Compile linuxArm64
-        run: ./gradlew :deltalist-core:compileKotlinLinuxArm64 --stacktrace
+        run: ./gradlew :deltalist-core:compileKotlinLinuxArm64 :deltalist-native:compileKotlinLinuxArm64 --stacktrace
+
+      # mingwX64 test executables, cross-linked on Linux and run under Wine (same script as local runs).
+      # If the Kotlin/Native mingw link is not possible on a Linux host, this step fails at the link.
+      - name: Link mingwX64 test executables
+        run: ./gradlew :deltalist-native:linkDebugTestMingwX64 :deltalist-core:linkDebugTestMingwX64 --stacktrace
+
+      - name: Install Wine
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends wine wine64
+
+      - name: Run mingwX64 tests under Wine
+        run: scripts/wine-test.sh deltalist-native/build/bin/mingwX64/debugTest/test.exe deltalist-core/build/bin/mingwX64/debugTest/test.exe
+        env:
+          WINE_TEST_NATIVE: '1'
 
   windows:
     name: Windows (mingwX64) native tests
@@ -90,6 +112,9 @@ jobs:
 
       - name: Run common tests on mingwX64
         run: ./gradlew :deltalist-core:mingwX64Test --stacktrace
+
+      - name: Run desktop C ABI tests on mingwX64
+        run: ./gradlew :deltalist-native:mingwX64Test --stacktrace
 
   apple:
     name: Apple tests + macOS link + XCFramework
@@ -113,6 +138,13 @@ jobs:
 
       - name: Run common tests on macOS
         run: ./gradlew :deltalist-core:macosArm64Test --stacktrace
+
+      - name: Run desktop C ABI tests on macOS
+        run: ./gradlew :deltalist-native:macosArm64Test --stacktrace
+
+      # Every function declared in deltalist.h is a real exported symbol, then a plain C program runs against the dylib.
+      - name: Check C ABI exports and run the C host smoke test
+        run: ./gradlew :deltalist-native:checkDeltalistExports :deltalist-native:runDeltalistHostSmokeTest --stacktrace
 
       - name: Compile macOS targets
         run: ./gradlew :deltalist-core:compileKotlinMacosArm64 :deltalist-core:compileKotlinMacosX64 --stacktrace

@@ -143,13 +143,13 @@ fun sKeyText(out: dl_value): String = when (out.kind) {
 
 fun sectionKeyText(view: CPointer<dl_sview_s>?, section: Long): String = memScoped {
     val out = alloc<dl_value>()
-    dl_sview_section_key(view, section).place(out.ptr)
+    dl_sview_section_key(view, section, out.ptr)
     sKeyText(out).also { dl_value_free(out.ptr) }
 }
 
 fun itemKeyText(view: CPointer<dl_sview_s>?, section: Long, index: Long): String = memScoped {
     val out = alloc<dl_value>()
-    dl_sview_item_key(view, section, index).place(out.ptr)
+    dl_sview_item_key(view, section, index, out.ptr)
     sKeyText(out).also { dl_value_free(out.ptr) }
 }
 

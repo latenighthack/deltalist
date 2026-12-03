@@ -14,10 +14,9 @@
  *  - No Kotlin exception crosses the boundary.
  *  - Values returned from Kotlin are owned by the caller; values passed in are borrowed for the call.
  *
- * Struct returns: Kotlin/Native exports a function that returns a Kotlin CValue as a Kotlin object reference,
- * not as a C struct, so no exported function returns dl_value by value. Every function that produces a dl_value
- * is exported as `<name>_into(..., dl_value* out)`, and the by-value `<name>` below is a static inline wrapper over
- * it. Callers see the by-value signature; the exported symbol is the _into one.
+ * Struct results: Kotlin/Native cannot export a function that returns a struct by value, so every function that
+ * produces a dl_value writes it through a `dl_value* out` parameter. `out` is written as an owned value that the
+ * caller frees with dl_value_free; DL_NULL is written for an unloaded or out-of-range position, or a missing view.
  */
 #ifndef DELTALIST_H
 #define DELTALIST_H
@@ -110,15 +109,9 @@ typedef enum { DL_SLOT_LOADED, DL_SLOT_NOT_LOADED } dl_slot;
 int64_t    dl_view_count(dl_view*);
 dl_slot    dl_view_slot(dl_view*, int64_t index);        /* softGet; never pins or requests */
 int32_t    dl_view_kind(dl_view*, int64_t index);        /* -1 when not loaded */
-/* Stable nominal key: DL_INT or DL_STRING. Owned by the caller; free with dl_value_free.
- * Kotlin/Native cannot export a function that returns a struct by value (see "Struct returns" above), so the
- * exported symbol is dl_view_key_into and dl_view_key is a header-only wrapper over it. */
-void       dl_view_key_into(dl_view*, int64_t index, dl_value* out);
-static inline dl_value dl_view_key(dl_view* view, int64_t index) {
-    dl_value out;
-    dl_view_key_into(view, index, &out);
-    return out;
-}
+/* Stable nominal key: DL_INT or DL_STRING, written to `out` (owned by the caller; free with dl_value_free).
+ * DL_NULL when the position is not loaded or out of range. */
+void       dl_view_key(dl_view*, int64_t index, dl_value* out);
 dl_lease*  dl_view_acquire(dl_view*, int64_t index);     /* pins; NULL when not loaded */
 dl_handle* dl_lease_item(dl_lease*);                     /* borrowed; valid while the lease is held */
 void       dl_lease_release(dl_lease*);
@@ -182,26 +175,16 @@ void       dl_slist_release(dl_slist*);
 
 int64_t    dl_sview_section_count(dl_sview*);
 /* SectionedStableIds.sectionKey: DL_INT. A section keeps its key through moves and updates; after a reload it keeps
- * it when an equal header was present before. Same shape as dl_view_key: exported _into function plus inline wrapper. */
-void       dl_sview_section_key_into(dl_sview*, int64_t section, dl_value* out);
-static inline dl_value dl_sview_section_key(dl_sview* view, int64_t section) {
-    dl_value out;
-    dl_sview_section_key_into(view, section, &out);
-    return out;
-}
+ * it when an equal header was present before. Written to `out` as for dl_view_key (DL_NULL when out of range). */
+void       dl_sview_section_key(dl_sview*, int64_t section, dl_value* out);
 int32_t    dl_sview_header_kind(dl_sview*, int64_t section);   /* -1 when out of range */
 /* The length of the section's contiguous loaded prefix: the rows the host shows. 0 when out of range. */
 int64_t    dl_sview_item_count(dl_sview*, int64_t section);
 dl_slot    dl_sview_item_slot(dl_sview*, int64_t section, int64_t index);   /* LOADED inside the prefix, else NOT_LOADED */
 int32_t    dl_sview_item_kind(dl_sview*, int64_t section, int64_t index);   /* -1 when not loaded */
-/* SectionedStableIds.itemId: DL_INT, DL_NULL when not loaded or out of range. Follows an item through item moves and
+/* SectionedStableIds.itemId: DL_INT, written to `out` as for dl_view_key (DL_NULL when not loaded or out of range). Follows an item through item moves and
  * is new for an inserted item and, after a reload, for every item. */
-void       dl_sview_item_key_into(dl_sview*, int64_t section, int64_t index, dl_value* out);
-static inline dl_value dl_sview_item_key(dl_sview* view, int64_t section, int64_t index) {
-    dl_value out;
-    dl_sview_item_key_into(view, section, index, &out);
-    return out;
-}
+void       dl_sview_item_key(dl_sview*, int64_t section, int64_t index, dl_value* out);
 
 /* Leases and requests, as for the flat list (read the item with dl_lease_item, release with dl_lease_release). */
 dl_lease*  dl_sview_acquire_header(dl_sview*, int64_t section);                 /* the item is the header value; NULL when out of range */

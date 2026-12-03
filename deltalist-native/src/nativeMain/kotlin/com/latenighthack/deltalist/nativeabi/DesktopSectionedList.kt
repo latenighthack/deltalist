@@ -502,9 +502,9 @@ internal fun writeSectionKey(view: DesktopSectionedView, section: Long, out: CPo
 internal fun writeSectionedItemKey(view: DesktopSectionedView, section: Long, index: Long, out: CPointer<dl_value>) =
     writeKey(view.itemKey(section, index), out)
 
-@CName("dl_sview_section_key_into")
-public fun dl_sview_section_key_into(view: CPointer<dl_sview_s>?, section: Long, out: CPointer<dl_value>?) {
-    exported("dl_sview_section_key_into", Unit) {
+@CName("dl_sview_section_key")
+public fun dl_sview_section_key(view: CPointer<dl_sview_s>?, section: Long, out: CPointer<dl_value>?) {
+    exported("dl_sview_section_key", Unit) {
         if (out == null) return@exported
         val v = sviewOf(view)
         if (v == null) out.setNull() else writeSectionKey(v, section, out)
@@ -528,9 +528,9 @@ public fun dl_sview_item_slot(view: CPointer<dl_sview_s>?, section: Long, index:
 public fun dl_sview_item_kind(view: CPointer<dl_sview_s>?, section: Long, index: Long): Int =
     exported("dl_sview_item_kind", -1) { sviewOf(view)?.itemKind(section, index) ?: -1 }
 
-@CName("dl_sview_item_key_into")
-public fun dl_sview_item_key_into(view: CPointer<dl_sview_s>?, section: Long, index: Long, out: CPointer<dl_value>?) {
-    exported("dl_sview_item_key_into", Unit) {
+@CName("dl_sview_item_key")
+public fun dl_sview_item_key(view: CPointer<dl_sview_s>?, section: Long, index: Long, out: CPointer<dl_value>?) {
+    exported("dl_sview_item_key", Unit) {
         if (out == null) return@exported
         val v = sviewOf(view)
         if (v == null) out.setNull() else writeSectionedItemKey(v, section, index, out)

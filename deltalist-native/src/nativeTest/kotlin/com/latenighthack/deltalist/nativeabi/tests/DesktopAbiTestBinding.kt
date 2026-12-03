@@ -17,7 +17,7 @@ import com.latenighthack.deltalist.nativeabi.dl_view_acquire
 import com.latenighthack.deltalist.nativeabi.dl_view_request
 import com.latenighthack.deltalist.nativeabi.dl_view_visible_range
 import com.latenighthack.deltalist.nativeabi.dl_view_count
-import com.latenighthack.deltalist.nativeabi.dl_view_key_into
+import com.latenighthack.deltalist.nativeabi.dl_view_key
 import com.latenighthack.deltalist.nativeabi.dl_view_kind
 import com.latenighthack.deltalist.nativeabi.dl_view_release
 import com.latenighthack.deltalist.nativeabi.dl_view_slot
@@ -25,12 +25,12 @@ import com.latenighthack.deltalist.nativeabi.dl_sectioned_collect
 import com.latenighthack.deltalist.nativeabi.dl_sview_release
 import com.latenighthack.deltalist.nativeabi.dl_slist_release
 import com.latenighthack.deltalist.nativeabi.dl_sview_section_count
-import com.latenighthack.deltalist.nativeabi.dl_sview_section_key_into
+import com.latenighthack.deltalist.nativeabi.dl_sview_section_key
 import com.latenighthack.deltalist.nativeabi.dl_sview_header_kind
 import com.latenighthack.deltalist.nativeabi.dl_sview_item_count
 import com.latenighthack.deltalist.nativeabi.dl_sview_item_slot
 import com.latenighthack.deltalist.nativeabi.dl_sview_item_kind
-import com.latenighthack.deltalist.nativeabi.dl_sview_item_key_into
+import com.latenighthack.deltalist.nativeabi.dl_sview_item_key
 import com.latenighthack.deltalist.nativeabi.dl_sview_acquire_header
 import com.latenighthack.deltalist.nativeabi.dl_sview_acquire_item
 import com.latenighthack.deltalist.nativeabi.dl_sview_request_item
@@ -61,7 +61,7 @@ internal object DesktopAbiTestBinding {
         bind("dl_error_message", staticCFunction(::dl_error_message))
         bind("dl_error_kind", staticCFunction(::dl_error_kind))
         bind("dl_error_release", staticCFunction(::dl_error_release))
-        bind("dl_view_key_into", staticCFunction(::dl_view_key_into))
+        bind("dl_view_key", staticCFunction(::dl_view_key))
         bind("dl_list_collect", staticCFunction(::dl_list_collect))
         bind("dl_view_release", staticCFunction(::dl_view_release))
         bind("dl_list_release", staticCFunction(::dl_list_release))
@@ -77,12 +77,12 @@ internal object DesktopAbiTestBinding {
         bind("dl_sview_release", staticCFunction(::dl_sview_release))
         bind("dl_slist_release", staticCFunction(::dl_slist_release))
         bind("dl_sview_section_count", staticCFunction(::dl_sview_section_count))
-        bind("dl_sview_section_key_into", staticCFunction(::dl_sview_section_key_into))
+        bind("dl_sview_section_key", staticCFunction(::dl_sview_section_key))
         bind("dl_sview_header_kind", staticCFunction(::dl_sview_header_kind))
         bind("dl_sview_item_count", staticCFunction(::dl_sview_item_count))
         bind("dl_sview_item_slot", staticCFunction(::dl_sview_item_slot))
         bind("dl_sview_item_kind", staticCFunction(::dl_sview_item_kind))
-        bind("dl_sview_item_key_into", staticCFunction(::dl_sview_item_key_into))
+        bind("dl_sview_item_key", staticCFunction(::dl_sview_item_key))
         bind("dl_sview_acquire_header", staticCFunction(::dl_sview_acquire_header))
         bind("dl_sview_acquire_item", staticCFunction(::dl_sview_acquire_item))
         bind("dl_sview_request_item", staticCFunction(::dl_sview_request_item))

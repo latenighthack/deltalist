@@ -103,7 +103,7 @@ fun keyOfItem(item: Int) = "k${idOf(item)}"
 
 fun keyText(view: CPointer<dl_view_s>?, index: Long): String = memScoped {
     val out = alloc<dl_value>()
-    dl_view_key(view, index).place(out.ptr)
+    dl_view_key(view, index, out.ptr)
     val text = when (out.kind) {
         dl_kind.DL_NULL -> "null"
         dl_kind.DL_INT -> "int:${out.i}"

@@ -80,6 +80,28 @@ class DispatcherTest {
         }
         assertEquals(listOf("dl_off_ui"), seen)
     }
+
+    @Test
+    fun aRealExportedFunctionCalledOffTheUiThreadReportsItsName() {
+        val seen = mutableListOf<String>()
+        val previous = violationHandler
+        violationHandler = { seen.add(it) } // sequential: the main thread waits for the worker
+        try {
+            assertEquals(0L, dl_view_count(null)) // on the UI thread: no violation
+            val offThread = runBlocking {
+                withContext(Dispatchers.Default) {
+                    check(!isOnUiThread())
+                    dl_view_count(null) // the real export, through the shim, off the UI thread
+                    dl_handle_release(null)
+                    "done"
+                }
+            }
+            assertEquals("done", offThread)
+        } finally {
+            violationHandler = previous
+        }
+        assertEquals(listOf("dl_view_count", "dl_handle_release"), seen)
+    }
 }
 
 class ValueTest {

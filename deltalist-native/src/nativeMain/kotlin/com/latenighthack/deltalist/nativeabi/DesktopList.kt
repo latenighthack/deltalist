@@ -348,10 +348,10 @@ public fun dl_view_slot(view: CPointer<dl_view_s>?, index: Long): Int =
 public fun dl_view_kind(view: CPointer<dl_view_s>?, index: Long): Int =
     exported("dl_view_kind", -1) { viewOf(view)?.kind(index) ?: -1 }
 
-// The exported key function (name and shape pending the owner's answer to Q2). All behavior is in writeViewKey.
-@CName("dl_view_key_into")
-public fun dl_view_key_into(view: CPointer<dl_view_s>?, index: Long, out: CPointer<dl_value>?) {
-    exported("dl_view_key_into", Unit) {
+// The exported key function: a thin forwarder; all behavior is in writeViewKey.
+@CName("dl_view_key")
+public fun dl_view_key(view: CPointer<dl_view_s>?, index: Long, out: CPointer<dl_value>?) {
+    exported("dl_view_key", Unit) {
         if (out == null) return@exported
         val v = viewOf(view)
         if (v == null) out.setNull() else writeViewKey(v, index, out)
