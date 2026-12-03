@@ -76,8 +76,29 @@ jobs:
       - name: Check deltalist.h functions are exported by the shared library
         run: ./gradlew :deltalist-native:checkDeltalistExports --stacktrace
 
-      - name: Compile linuxArm64
-        run: ./gradlew :deltalist-core:compileKotlinLinuxArm64 :deltalist-native:compileKotlinLinuxArm64 --stacktrace
+      # Kotlin/Native cannot build on the arm64 runner, so the linuxArm64 test executables (and the Qt sources zip) are
+      # built here on x64 and run by the linux-arm64 and qt-arm64 jobs on ubuntu-24.04-arm.
+      - name: Link linuxArm64 test executables
+        run: ./gradlew :deltalist-core:linkDebugTestLinuxArm64 :deltalist-native:linkDebugTestLinuxArm64 --stacktrace
+
+      - name: Upload linuxArm64 test executables
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-arm64-test-executables
+          path: |
+            deltalist-core/build/bin/linuxArm64/debugTest/test.kexe
+            deltalist-native/build/bin/linuxArm64/debugTest/test.kexe
+          if-no-files-found: error
+
+      - name: Build the deltalist-qt sources zip
+        run: ./gradlew :deltalist-qt:deltalistQtSourcesZip --stacktrace
+
+      - name: Upload the deltalist-qt sources zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: deltalist-qt-sources-zip
+          path: deltalist-qt/build/distributions/deltalist-qt-*-sources.zip
+          if-no-files-found: error
 
       # mingwX64 test executables, cross-linked on Linux and run under Wine (same script as local runs).
       # If the Kotlin/Native mingw link is not possible on a Linux host, this step fails at the link.
@@ -94,6 +115,28 @@ jobs:
         run: scripts/wine-test.sh deltalist-native/build/bin/mingwX64/debugTest/test.exe deltalist-core/build/bin/mingwX64/debugTest/test.exe
         env:
           WINE_TEST_NATIVE: '1'
+
+  # Runs the linuxArm64 test executables the linux job built on x64. No Gradle here: Kotlin/Native cannot build on arm64.
+  linux-arm64:
+    name: Linux arm64 native tests
+    needs: linux
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Download linuxArm64 test executables
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-arm64-test-executables
+          path: kexe
+
+      - name: Run common tests on linuxArm64
+        run: |
+          chmod +x kexe/deltalist-core/build/bin/linuxArm64/debugTest/test.kexe
+          kexe/deltalist-core/build/bin/linuxArm64/debugTest/test.kexe
+
+      - name: Run desktop C ABI tests on linuxArm64
+        run: |
+          chmod +x kexe/deltalist-native/build/bin/linuxArm64/debugTest/test.kexe
+          kexe/deltalist-native/build/bin/linuxArm64/debugTest/test.kexe
 
   windows:
     name: Windows (mingwX64) native tests
@@ -218,27 +261,23 @@ jobs:
       - name: Unit tests, then Qt Test and Qt Quick Test suites, in Docker (debian:trixie)
         run: deltalist-qt/ci/linux-test.sh linux/amd64
 
-  # The sources zip must compile (-Wall -Wextra -Werror) with Qt 6.8 on arm64 too.
+  # The sources zip must compile (-Wall -Wextra -Werror) with Qt 6.8 on arm64 too. The zip is built by the linux job on
+  # x64; no Gradle runs on the arm64 runner.
   qt-arm64:
     name: Qt adapter sources zip (Linux arm64, Qt 6.8)
+    needs: linux
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Download the sources zip
+        uses: actions/download-artifact@v4
         with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Build the sources zip
-        run: ./gradlew :deltalist-qt:deltalistQtSourcesZip --stacktrace
+          name: deltalist-qt-sources-zip
+          path: qt-zip
 
       - name: Compile it in Docker (debian:trixie, arm64)
-        run: deltalist-qt/ci/linux-build.sh deltalist-qt/build/distributions/deltalist-qt-*-sources.zip linux/arm64
+        run: deltalist-qt/ci/linux-build.sh qt-zip/deltalist-qt-*-sources.zip linux/arm64
 
   qt-macos:
     name: Qt adapter tests (macOS arm64)
