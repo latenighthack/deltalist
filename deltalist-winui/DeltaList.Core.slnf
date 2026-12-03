@@ -1,0 +1,9 @@
+{
+  "solution": {
+    "path": "DeltaList.sln",
+    "projects": [
+      "src\\Latenighthack.DeltaList.Core\\Latenighthack.DeltaList.Core.csproj",
+      "tests\\Latenighthack.DeltaList.Core.Tests\\Latenighthack.DeltaList.Core.Tests.csproj"
+    ]
+  }
+}
