@@ -195,3 +195,70 @@ jobs:
             **/build/reports/tests/**
             apple-tests/build/**/*.xcresult
           if-no-files-found: ignore
+
+  # deltalist-qt tests against libdeltalist_demo (Kotlin/Native, linuxX64), inside debian:trixie for Qt 6.8.
+  qt:
+    name: Qt adapter tests (Linux x64, Qt 6.8)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the test shared library (linuxX64)
+        run: ./gradlew :demo-native:linkDeltalist_demoDebugSharedLinuxX64 --stacktrace
+
+      - name: Qt Test and Qt Quick Test suites in Docker (debian:trixie)
+        run: deltalist-qt/ci/linux-test.sh linux/amd64
+
+  # The sources zip must compile (-Wall -Wextra -Werror) with Qt 6.8 on arm64 too.
+  qt-arm64:
+    name: Qt adapter sources zip (Linux arm64, Qt 6.8)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the sources zip
+        run: ./gradlew :deltalist-qt:deltalistQtSourcesZip --stacktrace
+
+      - name: Compile it in Docker (debian:trixie, arm64)
+        run: deltalist-qt/ci/linux-build.sh deltalist-qt/build/distributions/deltalist-qt-*-sources.zip linux/arm64
+
+  qt-macos:
+    name: Qt adapter tests (macOS arm64)
+    runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Qt
+        run: brew install qt
+
+      - name: Build the test library, build and run the Qt suites
+        run: DELTALIST_QT_PREFIX="$(brew --prefix qt)" deltalist-qt/tests/run-tests.sh
