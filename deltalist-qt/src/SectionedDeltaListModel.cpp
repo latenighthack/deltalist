@@ -586,7 +586,7 @@ void SectionedDeltaListModel::onSectionUpdated(int64_t index)
         return;
     const int kept = std::min(oldCount, newCount);
     if (kept > 0) {
-        Q_EMIT dataChanged(this->index(off), this->index(off + kept - 1));
+        Q_EMIT dataChanged(this->index(off), this->index(off + kept - 1), {KindRole, KeyRole, LoadedRole, RowRole, SectionRole, SectionIndexRole});
         if (!self)
             return;
     }
@@ -662,7 +662,8 @@ void SectionedDeltaListModel::onItems(int64_t section, int32_t op, int64_t a, in
         const int64_t first = std::max<int64_t>(a, 0);
         const int64_t last = std::min<int64_t>(a + b - 1, static_cast<int64_t>(count) - 1);
         if (b > 0 && first <= last)
-            Q_EMIT dataChanged(this->index(off + static_cast<int>(first)), this->index(off + static_cast<int>(last)));
+            Q_EMIT dataChanged(this->index(off + static_cast<int>(first)), this->index(off + static_cast<int>(last)),
+                           {KindRole, KeyRole, LoadedRole, RowRole, SectionRole, SectionIndexRole});
         break;
     }
     default: ok = false; break;

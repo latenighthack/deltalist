@@ -234,7 +234,8 @@ void DeltaListModel::onUpdate(int64_t index, int64_t n)
     const int64_t first = std::max<int64_t>(index, 0);
     const int64_t last = std::min<int64_t>(index + n - 1, static_cast<int64_t>(m_count) - 1);
     if (first <= last)
-        Q_EMIT dataChanged(this->index(static_cast<int>(first)), this->index(static_cast<int>(last)));
+        Q_EMIT dataChanged(this->index(static_cast<int>(first)), this->index(static_cast<int>(last)),
+                           {KindRole, KeyRole, LoadedRole, RowRole});  // explicit roles: a DelegateChooser ignores an empty list
     settle(self);
 }
 
