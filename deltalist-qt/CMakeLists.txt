@@ -59,10 +59,12 @@ qt_add_qml_module(deltalist_qt
     VERSION 1.0
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/DeltaList"
     SOURCES
+        src/LeasingListModel.cpp
         src/DeltaListModel.cpp
         src/DeltaListRow.cpp
         src/ViewModelListModel.cpp
         src/SectionedDeltaListModel.cpp
+        include/deltalist/qt/LeasingListModel.h
         include/deltalist/qt/DeltaListModel.h
         include/deltalist/qt/DeltaListRow.h
         include/deltalist/qt/ViewModelListModel.h

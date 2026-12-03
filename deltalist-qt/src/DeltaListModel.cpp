@@ -15,7 +15,7 @@ int clampCount(int64_t n)
 } // namespace
 
 DeltaListModel::DeltaListModel(dl_list *source, QObject *parent)
-    : QAbstractListModel(parent)
+    : LeasingListModel(parent)
     , m_source(source)
 {
     if (!m_source)
@@ -30,7 +30,9 @@ DeltaListModel::DeltaListModel(dl_list *source, QObject *parent)
 
 DeltaListModel::~DeltaListModel()
 {
-    m_destroying = true;
+    m_destroying = true;  // callbacks and registry notifications are inert from here on
+    if (m_view)
+        Q_EMIT leasesAboutToBeReleased();  // rows release their leases while the view is still alive
     if (m_view) {
         dl_view *v = m_view;
         m_view = nullptr;
@@ -54,12 +56,9 @@ QVariant DeltaListModel::data(const QModelIndex &index, int role) const
     const int64_t i = index.row();
     switch (role) {
     case KindRole: return dl_view_kind(m_view, i);
-    case KeyRole: return detail::readValue([&](dl_value *out) { dl_view_key(m_view, i, out); });
+    case KeyRole: return rowKey(index.row());
     case LoadedRole: return dl_view_slot(m_view, i) == DL_SLOT_LOADED;
-    case RowRole: {
-        const QVariant key = detail::readValue([&](dl_value *out) { dl_view_key(m_view, i, out); });
-        return QVariant::fromValue<QObject *>(rowForKey(key));
-    }
+    case RowRole: return QVariant::fromValue<QObject *>(rowForKey(rowKey(index.row())));
     default: return {};
     }
 }
@@ -86,34 +85,32 @@ void DeltaListModel::request(int index)
         dl_view_request(m_view, index);
 }
 
-void DeltaListModel::registerRow(const QVariant &key, QObject *rowObject)
+bool DeltaListModel::isRowLoaded(int row) const
 {
-    const QString token = detail::keyToken(key);
-    if (token.isEmpty() || !rowObject)
-        return;
-    m_rows.insert(token, rowObject);  // QMultiHash returns the most recently inserted first
-    Q_EMIT rowRegistryChanged(key);
+    return m_view && row >= 0 && row < m_count && dl_view_slot(m_view, row) == DL_SLOT_LOADED;
 }
 
-void DeltaListModel::unregisterRow(const QVariant &key, QObject *rowObject)
+int DeltaListModel::rowKind(int row) const
 {
-    const QString token = detail::keyToken(key);
-    if (token.isEmpty())
-        return;
-    if (m_rows.remove(token, QPointer<QObject>(rowObject)) > 0 && !m_destroying)
-        Q_EMIT rowRegistryChanged(key);
+    return m_view && row >= 0 && row < m_count ? dl_view_kind(m_view, row) : -1;
 }
 
-QObject *DeltaListModel::rowForKey(const QVariant &key) const
+QVariant DeltaListModel::rowKey(int row) const
 {
-    const QString token = detail::keyToken(key);
-    if (token.isEmpty())
-        return nullptr;
-    for (auto it = m_rows.constFind(token); it != m_rows.cend() && it.key() == token; ++it) {
-        if (it.value())
-            return it.value();
-    }
-    return nullptr;
+    if (!m_view || row < 0 || row >= m_count)
+        return {};
+    return detail::readValue([&](dl_value *out) { dl_view_key(m_view, row, out); });
+}
+
+dl_lease *DeltaListModel::acquireRow(int row)
+{
+    return m_view && row >= 0 && row < m_count ? dl_view_acquire(m_view, row) : nullptr;
+}
+
+void DeltaListModel::requestRow(int row)
+{
+    if (m_view && row >= 0 && row < m_count)
+        dl_view_request(m_view, row);
 }
 
 // ---- callbacks ------------------------------------------------------------------------------------------------

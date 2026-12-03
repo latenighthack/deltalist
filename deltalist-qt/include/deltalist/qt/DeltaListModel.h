@@ -1,10 +1,8 @@
 #pragma once
 
-#include <QAbstractListModel>
-#include <QHash>
+#include "deltalist/qt/LeasingListModel.h"
+
 #include <QPointer>
-#include <QtQml/qqmlregistration.h>
-#include <deltalist.h>
 
 namespace deltalist {
 
@@ -34,21 +32,12 @@ namespace deltalist {
  *
  * Not creatable from QML (it needs a dl_list*); QML can use the properties and invokables of instances handed in.
  */
-class DeltaListModel : public QAbstractListModel
+class DeltaListModel : public LeasingListModel
 {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Created in C++")
-    Q_PROPERTY(int count READ count NOTIFY countChanged FINAL)
 public:
-    enum Role {
-        KindRole = Qt::UserRole + 1,  // "kind": int, -1 when not loaded
-        KeyRole,                      // "key": qint64 or QString; invalid when not loaded
-        LoadedRole,                   // "loaded": bool
-        RowRole,                      // "row": QObject* of a mounted DeltaListRow, or null
-    };
-    Q_ENUM(Role)
-
     explicit DeltaListModel(dl_list *source, QObject *parent = nullptr);
     ~DeltaListModel() override;
 
@@ -56,7 +45,11 @@ public:
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
     QHash<int, QByteArray> roleNames() const override;
 
-    int count() const { return m_count; }
+    bool isRowLoaded(int row) const override;
+    int rowKind(int row) const override;
+    QVariant rowKey(int row) const override;
+    dl_lease *acquireRow(int row) override;
+    void requestRow(int row) override;
 
     // The collected view; null for an empty model, and also while the first reload is delivered synchronously
     // from inside dl_list_collect. Borrowed: owned by the model.
@@ -67,23 +60,9 @@ public:
     // dl_view_request: requests one unloaded slot.
     Q_INVOKABLE void request(int index);
 
-    // Row registry for the `row` role. A DeltaListRow registers itself under its key while mounted.
-    // Several objects may register for one key (recycled delegates); rowForKey returns the most recent live one.
-    // The model does not own them and drops entries whose object is destroyed.
-    // Finding a key's current index needs a scan of dl_view_key reads, so registering does not emit dataChanged;
-    // it emits rowRegistryChanged(key) instead, and a delegate that reads `row` re-reads on that signal.
-    void registerRow(const QVariant &key, QObject *rowObject);
-    void unregisterRow(const QVariant &key, QObject *rowObject);
-    QObject *rowForKey(const QVariant &key) const;
-
 Q_SIGNALS:
-    void countChanged();
-    // After each completed delta (the `end` callback), and after a reload or other callback delivered outside
-    // begin/end. Rows use it to re-request unloaded slots and re-check their key.
-    void deltaApplied();
     // The `failed` callback; `code` is a dl_error_code.
     void failed(const QString &message, int code);
-    void rowRegistryChanged(const QVariant &key);
 
 private:
     static void cbBegin(void *ctx);
@@ -111,8 +90,6 @@ private:
     int m_count = 0;
     int m_notifiedCount = 0;
     bool m_inDelta = false;
-    bool m_destroying = false;
-    QMultiHash<QString, QPointer<QObject>> m_rows;
 };
 
 } // namespace deltalist
