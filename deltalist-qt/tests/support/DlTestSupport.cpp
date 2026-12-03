@@ -1,5 +1,7 @@
 #include "DlTestSupport.h"
 
+#include <deltalist/qt/Runtime.h>
+
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QThread>
@@ -7,23 +9,27 @@
 namespace dlt {
 
 namespace {
-std::atomic<qint64> g_posted{0};
-std::atomic<qint64> g_ran{0};
+// Counts the queued calls delivered to the application object, which is where the runtime posts its tasks.
+class PostedTaskCounter : public QObject
+{
+public:
+    qint64 delivered = 0;
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::MetaCall && watched == QCoreApplication::instance())
+            ++delivered;
+        return false;
+    }
+};
+PostedTaskCounter g_tasks;
 }
 
 void initRuntime()
 {
-    static bool done = false;
-    if (done)
+    if (deltalist::Runtime::isInitialized())
         return;
-    done = true;
-    dl_runtime_init(
-        [](void (*run)(void *), void *arg) {
-            g_posted.fetch_add(1);
-            QMetaObject::invokeMethod(
-                qApp, [run, arg] { run(arg); g_ran.fetch_add(1); }, Qt::QueuedConnection);
-        },
-        nullptr);
+    qApp->installEventFilter(&g_tasks);
+    deltalist::Runtime::initialize();
 }
 
 void pump()
@@ -32,9 +38,10 @@ void pump()
     t.start();
     int quiet = 0;
     while (quiet < 2 && t.elapsed() < 20000) {
+        const qint64 before = g_tasks.delivered;
         QCoreApplication::processEvents();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-        if (g_ran.load() == g_posted.load()) {
+        if (g_tasks.delivered == before) {
             ++quiet;
         } else {
             quiet = 0;

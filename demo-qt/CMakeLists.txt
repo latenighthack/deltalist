@@ -33,7 +33,6 @@ set_target_properties(deltalist_demo PROPERTIES
 
 qt_add_executable(demo-qt
     main.cpp
-    DemoRuntime.h
     DemoObjects.h
     SelfTest.h
     SelfTest.cpp)

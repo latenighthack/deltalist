@@ -1,5 +1,5 @@
 #pragma once
-// Test support for the deltalist-qt suites (not part of the library): the Qt runtime hookup for dl_runtime_init, pump(),
+// Test support for the deltalist-qt suites (not part of the library): runtime initialisation, pump(),
 // a model-signal recorder with a running-state checker, a counting row factory, and scripted-list fixtures.
 
 #include <QAbstractItemModelTester>
@@ -20,11 +20,10 @@
 
 namespace dlt {
 
-// Calls dl_runtime_init once (main thread, the application object must exist). The post function queues
-// QMetaObject::invokeMethod(qApp, ..., Qt::QueuedConnection).
+// Calls deltalist::Runtime::initialize() unless it already ran (main thread, the application object must exist).
 void initRuntime();
 
-// Processes events (including deferred deletes) until every task the runtime posted has run, bounded.
+// Processes events (including deferred deletes) until two passes in a row run no task the runtime posted, bounded.
 void pump();
 // Pumps (bounded) until `cond` holds; returns whether it did.
 bool pumpUntil(const std::function<bool()> &cond, int timeoutMs = 5000);

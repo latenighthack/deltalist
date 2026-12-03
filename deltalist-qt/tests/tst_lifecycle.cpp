@@ -2,6 +2,8 @@
 // Every test ends with no live leases (dltest_live_leases() and DeltaListRow::liveLeases() are 0) and no live row objects.
 #include "DlTestSupport.h"
 
+#include <deltalist/qt/Runtime.h>
+
 #include <QPointer>
 #include <QQmlParserStatus>
 
@@ -52,6 +54,23 @@ private slots:
     {
         DLT_VERIFY_NO_LEASES();
         QCOMPARE(CountingRow::live.load(), 0);
+    }
+
+    // ---- Runtime -------------------------------------------------------------------------------------------------
+
+    void runtimeDeliversDeltasPostedFromAWorkerThread()
+    {
+        QVERIFY(deltalist::Runtime::isInitialized());
+        // The paginated demo list fetches on Dispatchers.Default, so the loaded page reaches the model through the
+        // installed post function, called off the GUI thread.
+        demo_reset();
+        {
+            ViewModelListModel model(demo_paginated_list(), countingFactory());
+            QVERIFY(pumpUntil([&] { return model.rowCount() > 0; }));
+            model.request(0);
+            QVERIFY(pumpUntil([&] { return model.data(model.index(0), LeasingListModel::LoadedRole).toBool(); }));
+        }
+        demo_reset();
     }
 
     // ---- DeltaListRow --------------------------------------------------------------------------------------------

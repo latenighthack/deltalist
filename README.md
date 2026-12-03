@@ -524,14 +524,14 @@ add_subdirectory(third_party/deltalist-qt)
 target_link_libraries(myapp PRIVATE deltalist::qt <your Kotlin/Native library>)
 ```
 
-The app links its own Kotlin/Native library, which supplies the `dl_` symbols, and initializes the
-runtime itself before creating a model:
+The app links its own Kotlin/Native library, which supplies the `dl_` symbols. Initialize once on the GUI
+thread, after the application object exists and before any model is created. This is the counterpart of
+WinUI's `DeltaListRuntime.Initialize`; in a basekit app, basekit's runtime calls it.
 
 ```cpp
-dl_runtime_init([](void (*run)(void*), void* arg) {
-    if (auto* app = QCoreApplication::instance())
-        QMetaObject::invokeMethod(app, [run, arg] { run(arg); }, Qt::QueuedConnection);
-}, nullptr);
+#include <deltalist/qt/Runtime.h>
+
+deltalist::Runtime::initialize();
 
 deltalist::ViewModelListModel results(app_items(),
     [](int kind, dl_handle* item) -> QObject* { return new ResultRow(kind, item); });

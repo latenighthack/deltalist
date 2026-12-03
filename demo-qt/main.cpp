@@ -1,7 +1,7 @@
 #include "DemoObjects.h"
-#include "DemoRuntime.h"
 #include "SelfTest.h"
 
+#include <deltalist/qt/Runtime.h>
 #include <deltalist/qt/SectionedDeltaListModel.h>
 #include <deltalist/qt/ViewModelListModel.h>
 
@@ -30,7 +30,7 @@ int main(int argc, char *argv[])
     if (parser.isSet(selfTest))
         captureWarnings();  // before the QML loads
 
-    initDeltaListRuntime();
+    deltalist::Runtime::initialize();
 
     const auto rowFactory = [](int kind, dl_handle *item) -> QObject * { return new DemoRow(kind, item); };
     const auto headerFactory = [](int, dl_handle *header) -> QObject * { return new DemoHeader(header); };

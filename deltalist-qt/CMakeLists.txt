@@ -64,11 +64,13 @@ qt_add_qml_module(deltalist_qt
         src/DeltaListRow.cpp
         src/ViewModelListModel.cpp
         src/SectionedDeltaListModel.cpp
+        src/Runtime.cpp
         include/deltalist/qt/LeasingListModel.h
         include/deltalist/qt/DeltaListModel.h
         include/deltalist/qt/DeltaListRow.h
         include/deltalist/qt/ViewModelListModel.h
         include/deltalist/qt/SectionedDeltaListModel.h
+        include/deltalist/qt/Runtime.h
     # QML files go here (QML_FILES qml/Foo.qml); none yet.
 )
 add_library(deltalist::qt ALIAS deltalist_qt)
