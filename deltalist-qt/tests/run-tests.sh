@@ -38,6 +38,6 @@ cmake -S "$repo/deltalist-qt" -B "$build" \
 cmake --build "$build" --parallel
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
 echo "== unit tests (fake ABI)"
-ctest --test-dir "$build" -L unit --output-on-failure "$@"
+ctest --test-dir "$build" -L unit --no-tests=error --output-on-failure "$@"
 echo "== native tests (libdeltalist_demo)"
 ctest --test-dir "$build" -L native --output-on-failure "$@"

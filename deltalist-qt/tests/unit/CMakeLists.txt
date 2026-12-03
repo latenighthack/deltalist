@@ -20,6 +20,15 @@ deltalist_add_unit_test(tst_unit_row)
 deltalist_add_unit_test(tst_unit_sectioned)
 deltalist_add_unit_test(tst_unit_runtime)  # its own executable: it creates and destroys the application itself
 
+# The gate in Runtime relies on Qt's undocumented teardown order. tst_unit_runtime checks that order directly
+# (qtTearsDownInTheOrderTheGateReliesOn); this entry also runs the shutdown stress case for 20 s, labelled unit so CI
+# runs it on Linux and macOS. Without the gate it crashed 6 of 6 runs on macOS (Qt 6.12) but only about 1 in 4 on
+# Linux (Qt 6.8), where an application cycle is about 100 times slower. It runs for a fixed time, not a cycle count,
+# for that reason.
+add_test(NAME tst_unit_runtime_shutdown_stress COMMAND tst_unit_runtime survivesPostsWhileTheApplicationIsDestroyed)
+set_tests_properties(tst_unit_runtime_shutdown_stress PROPERTIES LABELS unit
+    ENVIRONMENT "${DELTALIST_TEST_ENV};DELTALIST_SHUTDOWN_SECONDS=20" TIMEOUT 120)
+
 target_compile_definitions(tst_unit_row PRIVATE
     UNIT_QML_DIR="${CMAKE_CURRENT_SOURCE_DIR}/qml"
     DELTALIST_QML_IMPORT_DIR="${CMAKE_CURRENT_BINARY_DIR}/../..")
