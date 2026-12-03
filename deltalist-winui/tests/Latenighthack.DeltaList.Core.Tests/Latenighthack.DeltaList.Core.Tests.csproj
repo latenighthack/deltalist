@@ -8,9 +8,9 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <!-- The native library under test: DeltaListNativeLibrary, else DELTALIST_TEST_NATIVE_LIBRARY, else the macOS debug build. -->
+    <!-- The native library under test: DeltaListNativeLibrary, else DELTALIST_TEST_NATIVE_LIBRARY, else the macOS debug build of the shared demo-native library (libdeltalist_demo: every dl_ function plus the dltest_/demo_ ones). -->
     <DeltaListNativeLibrary Condition="'$(DeltaListNativeLibrary)' == ''">$(DELTALIST_TEST_NATIVE_LIBRARY)</DeltaListNativeLibrary>
-    <DeltaListNativeLibrary Condition="'$(DeltaListNativeLibrary)' == ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', '..', 'deltalist-native', 'build', 'bin', 'macosArm64', 'deltalist_nativeDebugShared', 'libdeltalist_native.dylib'))</DeltaListNativeLibrary>
+    <DeltaListNativeLibrary Condition="'$(DeltaListNativeLibrary)' == ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', '..', 'demo-native', 'build', 'bin', 'macosArm64', 'deltalist_demoDebugShared', 'libdeltalist_demo.dylib'))</DeltaListNativeLibrary>
     <DeltaListHeaderPath>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', '..', 'deltalist-native', 'src', 'nativeInterop', 'cinterop', 'deltalist.h'))</DeltaListHeaderPath>
   </PropertyGroup>
 

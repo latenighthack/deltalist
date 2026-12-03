@@ -3,9 +3,8 @@ name: WinUI adapter (.NET)
 # Tests for deltalist-winui: the .NET Core assembly against the real Kotlin/Native shared library on macOS, Linux and
 # Windows, plus the WinUI library, its unit-test app and the NuGet packages on Windows.
 #
-# The native library under test is the deltalist-native debug shared library, handed to the tests through
-# DELTALIST_TEST_NATIVE_LIBRARY (absolute path). Once the shared demo-native test library lands, only the Gradle task
-# and that variable change; the test projects stay as they are.
+# The native library under test is the shared demo-native debug library (libdeltalist_demo: every dl_ function plus the
+# scripted dltest_ lists and the demo lists), handed to the tests through DELTALIST_TEST_NATIVE_LIBRARY (absolute path).
 
 on:
   push:
@@ -50,9 +49,9 @@ jobs:
           restore-keys: nuget-${{ runner.os }}-
 
       - name: Link the native library
-        run: ./gradlew :deltalist-native:linkDeltalist_nativeDebugSharedMacosArm64 --stacktrace
+        run: ./gradlew :demo-native:linkDeltalist_demoDebugSharedMacosArm64 --stacktrace
 
-      # The test project's default library path is the macOS debug build, so no variable is needed here.
+      # The test project's default library path is the macOS demo-native debug build, so no variable is needed here.
       # No DOTNET_ROLL_FORWARD: the net8.0 tests run on the .NET 8 runtime.
       - name: Test (Debug)
         run: dotnet test deltalist-winui/DeltaList.Core.slnf -c Debug --logger "trx;LogFileName=core-macos-debug.trx" --results-directory TestResults
@@ -96,11 +95,11 @@ jobs:
           restore-keys: nuget-${{ runner.os }}-
 
       - name: Link the native library
-        run: ./gradlew :deltalist-native:linkDeltalist_nativeDebugSharedLinuxX64 --stacktrace
+        run: ./gradlew :demo-native:linkDeltalist_demoDebugSharedLinuxX64 --stacktrace
 
       - name: Test
         env:
-          DELTALIST_TEST_NATIVE_LIBRARY: ${{ github.workspace }}/deltalist-native/build/bin/linuxX64/deltalist_nativeDebugShared/libdeltalist_native.so
+          DELTALIST_TEST_NATIVE_LIBRARY: ${{ github.workspace }}/demo-native/build/bin/linuxX64/deltalist_demoDebugShared/libdeltalist_demo.so
         run: dotnet test deltalist-winui/DeltaList.Core.slnf -c Debug --logger "trx;LogFileName=core-linux.trx" --results-directory TestResults
 
       - name: Upload test results
@@ -118,7 +117,7 @@ jobs:
       run:
         shell: bash
     env:
-      DELTALIST_TEST_NATIVE_LIBRARY: ${{ github.workspace }}\deltalist-native\build\bin\mingwX64\deltalist_nativeDebugShared\deltalist_native.dll
+      DELTALIST_TEST_NATIVE_LIBRARY: ${{ github.workspace }}\demo-native\build\bin\mingwX64\deltalist_demoDebugShared\deltalist_demo.dll
     steps:
       - uses: actions/checkout@v4
 
@@ -144,7 +143,7 @@ jobs:
           restore-keys: nuget-${{ runner.os }}-
 
       - name: Link the native library (mingwX64, native Windows host)
-        run: ./gradlew :deltalist-native:linkDeltalist_nativeDebugSharedMingwX64 --stacktrace
+        run: ./gradlew :demo-native:linkDeltalist_demoDebugSharedMingwX64 --stacktrace
 
       - name: Core tests
         run: dotnet test deltalist-winui/DeltaList.Core.slnf -c Debug --logger "trx;LogFileName=core-windows.trx" --results-directory TestResults

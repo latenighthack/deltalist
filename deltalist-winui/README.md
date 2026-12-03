@@ -10,7 +10,9 @@ The WinUI 3 (C#) adapter for deltalist. User-facing documentation is in the repo
   and `buildTransitive/` targets that map the `DeltaListNativeLibrary` MSBuild property to a runtime option.
 - `src/Latenighthack.DeltaList.WinUI` (net8.0-windows10.0.19041.0): `DeltaList.Enabled`, container bindings,
   `DeltaSlotTemplateSelector`, `DeltaGrouping`, `DeltaListWinUI.Initialize`.
-- `tests/Latenighthack.DeltaList.Core.Tests`: runs on any OS against the real native library.
+- `tests/Latenighthack.DeltaList.Core.Tests`: runs on any OS against the real native library (the shared
+  `demo-native` library): the fake-view unit tests, plus native-backed suites (`Native*Tests`) that drive scripted
+  `dltest_*` lists through `DeltaCollection` / `SectionedDeltaCollection` and check events, replay, leases and finalization.
 - `tests/Latenighthack.DeltaList.WinUI.Tests`: WinUI unit-test app; Windows only.
 - `README.nuget.md`: the package readme packed into both packages.
 - `Directory.Build.props`: shared settings, package metadata, and the version (from `VERSION_NAME` in
@@ -18,13 +20,19 @@ The WinUI 3 (C#) adapter for deltalist. User-facing documentation is in the repo
 
 ## Building and testing on macOS or Linux
 
-Core tests load the Kotlin/Native shared library, so build it first:
+Core tests load the shared Kotlin/Native test library `libdeltalist_demo` (`:demo-native`, which re-exports every
+`dl_` function and adds the scripted `dltest_` lists; the same library the Qt adapter uses), so build it first:
 
 ```bash
-./gradlew :deltalist-native:linkDeltalist_nativeDebugSharedMacosArm64   # linuxX64 on Linux
+./gradlew :demo-native:linkDeltalist_demoDebugSharedMacosArm64   # LinuxX64 on Linux, MingwX64 on Windows
 cd deltalist-winui
 DOTNET_ROLL_FORWARD=Major dotnet test DeltaList.Core.slnf
 ```
+
+The test project's default library is the macOS arm64 debug build; elsewhere set `DELTALIST_TEST_NATIVE_LIBRARY` to the
+absolute path of `libdeltalist_demo.so` / `deltalist_demo.dll` (under `demo-native/build/bin/<target>/deltalist_demoDebugShared/`).
+The native-backed tests assert on keys, kinds, lease counts (`dltest_live_leases`) and handle identity only: the shared
+library has no item readback yet, and header leases and the lazyMap -> ifEmpty list's leases are not counted.
 
 CI uses .NET 8. `DOTNET_ROLL_FORWARD=Major` lets the net8.0 tests run on a newer local SDK (for example .NET 11).
 
@@ -44,11 +52,12 @@ Pack Core anywhere with `dotnet pack src/Latenighthack.DeltaList.Core -c Release
   `dotnet test DeltaList.Core.slnf` in Debug and Release.
 - `core-linux` (ubuntu-latest, x64): links the linuxX64 library and runs the Core tests with
   `DELTALIST_TEST_NATIVE_LIBRARY` pointing at the `.so`.
-- `windows` (windows-latest, x64): links the mingwX64 `deltalist_native.dll`, runs the Core tests, builds the full
+- `windows` (windows-latest, x64): links the mingwX64 `deltalist_demo.dll`, runs the Core tests, builds the full
   `DeltaList.sln` (WinUI library and test app, `Platform=x64`), packs both packages into the `deltalist-winui-nupkg`
   artifact, and runs the unpackaged WinUI test app with `dotnet test`. Inconclusive tests do not fail the job.
 
-When the shared demo-native test library lands, the jobs switch to it through the same variable.
+All three jobs build `:demo-native:linkDeltalist_demoDebugShared<Target>` and point `DELTALIST_TEST_NATIVE_LIBRARY` at
+that library (the macOS job uses the project default).
 
 ## Needs Windows
 

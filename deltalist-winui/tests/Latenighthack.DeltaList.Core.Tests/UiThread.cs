@@ -62,9 +62,15 @@ public sealed class UiThread : IUiDispatcher
         }
     }
 
+    private long _executed;
+
+    /// <summary>How many posted actions have run (lets a test wait for the queue to go quiet).</summary>
+    public long ExecutedCount => Interlocked.Read(ref _executed);
+
     private void Execute(Action? action)
     {
         if (action == null) return;
+        Interlocked.Increment(ref _executed);
         try { action(); }
         catch (Exception e) { lock (_gate) _unhandled.Add(e); }
     }
@@ -114,6 +120,18 @@ public sealed class UiThread : IUiDispatcher
             var remaining = deadline - Environment.TickCount64;
             if (remaining <= 0) return false;
             Execute(Dequeue((int)Math.Min(remaining, 10)));
+        }
+    }
+
+    /// <summary>Pumps until no post has run for <paramref name="quiet"/> (default 30 ms): for deltas with no observable effect.</summary>
+    public void Settle(TimeSpan? quiet = null)
+    {
+        var q = quiet ?? TimeSpan.FromMilliseconds(30);
+        while (true)
+        {
+            var before = ExecutedCount;
+            PumpUntil(() => false, q);
+            if (ExecutedCount == before) return;
         }
     }
 
