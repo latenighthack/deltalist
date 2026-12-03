@@ -148,14 +148,13 @@ public sealed class NativeSoftTests(NativeFixture fixture)
 
     // ---- The empty-state row ---------------------------------------------------------------------------------
 
-    // dltest_live_leases does not count the leases of the lazyMap -> ifEmpty list (its rows are mapped values, not the
-    // scripted items), so for these lists the tests assert Value and the stability of the count, not +1/-1. A gap in the
-    // shared library, reported.
+    // dltest_ctl_live_leases counts the leases of this list's rows, the empty row included, so the count equals the
+    // realized rows throughout (the harness checks that after every delta).
     [Theory, MemberData(nameof(Modes))]
     public void TheEmptyRowIsAnOrdinaryRowThatReloadsAwayWhenItemsArrive(MoveMode mode) => Run(() =>
     {
         var (c, l) = DemoTestNative.EmptyRowNew();
-        using var h = new FlatHarness(c, l, mode) { CheckLeases = false };
+        using var h = new FlatHarness(c, l, mode);
         Assert.Single(h.C);
         var row = h.C[0];
         Assert.Equal(1, row.Kind);
@@ -165,7 +164,7 @@ public sealed class NativeSoftTests(NativeFixture fixture)
 
         h.C.Realize(row);
         Assert.NotNull(row.Value); // leased like any row
-        Assert.Equal(0, h.Live);   // ... but not counted by dltest_live_leases
+        Assert.Equal(1, h.Live);   // ... and counted like any row
 
         // Items arrive: a reload replaces the empty row.
         h.TakeEvents();
@@ -176,6 +175,7 @@ public sealed class NativeSoftTests(NativeFixture fixture)
         Assert.All(h.C, s => { Assert.Equal(0, s.Kind); Assert.Null(s.Value); });
         Assert.DoesNotContain(row, h.C);
         Assert.Null(row.Value); // the removed row's lease was released
+        Assert.Equal(0, h.Live);
 
         // The realized count is the binding's: clearing brings the same empty-row slot (and a new lease) back.
         h.TakeEvents();
@@ -184,6 +184,7 @@ public sealed class NativeSoftTests(NativeFixture fixture)
         Assert.Equal(new[] { "~" }, h.Events.ToArray());
         Assert.Same(row, h.C[0]);
         Assert.NotNull(row.Value);
+        Assert.Equal(1, h.Live);
 
         h.C.Unrealize(row);
         Assert.Null(row.Value);
@@ -194,7 +195,7 @@ public sealed class NativeSoftTests(NativeFixture fixture)
     public void ItemsOfAnEmptyRowListAreLeasedAndReleasedWithTheCollection(MoveMode mode) => Run(() =>
     {
         var (c, l) = DemoTestNative.EmptyRowNew();
-        using var h = new FlatHarness(c, l, mode) { CheckLeases = false };
+        using var h = new FlatHarness(c, l, mode);
         DemoTestNative.Insert(c, 0, 7);
         NativeTest.Wait(() => h.C.Count == 1 && h.C[0].Kind == 0, "the item");
         Assert.Equal(7L, h.C[0].Key);

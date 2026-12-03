@@ -73,7 +73,7 @@ public sealed class NativeFlatTests(NativeFixture fixture)
         var slots = h.C.ToArray();
         h.TakeEvents();
 
-        // Backward ranges only (see FlatHarness.MoveRange): 3>0, 4>1, a block move.
+        // Backward: 3>0, 4>1, a block move.
         h.MoveRange(3, 2, 0);
         Assert.Equal(mode == MoveMode.Move ? new[] { "3>0", "4>1" } : new[] { "-3", "+0", "-4", "+1" }, h.TakeEvents());
         Assert.Equal(new object[] { 4L, 5L, 1L, 2L, 3L, 6L }, h.C.Select(s => s.Key).ToArray());
@@ -83,6 +83,19 @@ public sealed class NativeFlatTests(NativeFixture fixture)
         h.MoveRange(2, 3, 0); // back again: the items at 2,3,4 go to 0,1,2
         Assert.Equal(mode == MoveMode.Move ? new[] { "2>0", "3>1", "4>2" } : new[] { "-2", "+0", "-3", "+1", "-4", "+2" }, h.TakeEvents());
         Assert.Equal(new object[] { 1L, 2L, 3L, 4L, 5L, 6L }, h.C.Select(s => s.Key).ToArray());
+
+        // Forward: the block [1 2] lands at index 3 of the list without it (3 4 5 [1 2] 6); each move is from -> to + count - 1.
+        h.MoveRange(0, 2, 3);
+        Assert.Equal(mode == MoveMode.Move ? new[] { "0>4", "0>4" } : new[] { "-0", "+4", "-0", "+4" }, h.TakeEvents());
+        Assert.Equal(new object[] { 3L, 4L, 5L, 1L, 2L, 6L }, h.C.Select(s => s.Key).ToArray());
+        Assert.Same(slots[0], h.C[3]);
+        Assert.Same(slots[1], h.C[4]);
+
+        h.MoveRange(1, 3, 2); // 3 [4 5 1] 2 6: the block lands at 2 of the list without it
+        Assert.Equal(new object[] { 3L, 2L, 4L, 5L, 1L, 6L }, h.C.Select(s => s.Key).ToArray());
+        h.MoveRange(2, 4, 0); // a backward block of four
+        Assert.Equal(new object[] { 4L, 5L, 1L, 6L, 3L, 2L }, h.C.Select(s => s.Key).ToArray());
+        for (var i = 0; i < 6; i++) Assert.Contains(slots[i], h.C); // a move never replaces a slot
     });
 
     [Theory, MemberData(nameof(Modes))]
@@ -144,7 +157,7 @@ public sealed class NativeFlatTests(NativeFixture fixture)
     {
         using var h = FlatHarness.Ints(mode, 1, 2, 3, 4, 5);
         var byKey = h.C.ToDictionary(s => s.Key);
-        var live = NativeTest.Live;
+        var live = h.Live;
         for (var pass = 0; pass < 3; pass++)
             for (var i = 0; i < h.C.Count; i++)
             {
@@ -153,7 +166,7 @@ public sealed class NativeFlatTests(NativeFixture fixture)
                 _ = h.C.IndexOf(h.C[i]);
             }
         foreach (var s in h.C) _ = s.Key;
-        Assert.Equal(live, NativeTest.Live);
+        Assert.Equal(live, h.Live);
 
         h.Move(0, 4);
         h.Insert(2, 20);
@@ -161,7 +174,7 @@ public sealed class NativeFlatTests(NativeFixture fixture)
         h.MoveRange(2, 2, 0);
         h.ReloadKeys(5, 4, 3, 2, 1);
         foreach (var s in h.C.Where(s => !Equals(s.Key, 3L) && !Equals(s.Key, 20L))) Assert.Same(byKey[s.Key], s); // key 3 left the list, 20 is new
-        Assert.Equal(live, NativeTest.Live);
+        Assert.Equal(live, h.Live);
     });
 
     [Theory, MemberData(nameof(Modes))]
@@ -274,10 +287,9 @@ public sealed class NativeFlatTests(NativeFixture fixture)
         var h = FlatHarness.Ints(mode, 1, 2, 3, 4, 5, 6);
         for (var i = 0; i < 6; i += 2) h.Realize(i);
         Assert.Equal(3, h.Live);
-        var baseline = h.LeaseBaseline;
         var ctl = h.Ctl;
         h.C.Dispose();
-        Assert.Equal(baseline, NativeTest.Live);
+        Assert.Equal(0, dltest_ctl_live_leases(h.Ctl));
         Assert.All(h.C, s => Assert.Null(s.Value));
 
         // The view is gone: later deltas reach nobody and nothing leaks.
@@ -286,7 +298,7 @@ public sealed class NativeFlatTests(NativeFixture fixture)
         DemoTestNative.Insert(ctl, 0, 99);
         Ui.Thread.Settle();
         Assert.Equal(0, events);
-        Assert.Equal(baseline, NativeTest.Live);
+        Assert.Equal(0, dltest_ctl_live_leases(ctl));
         h.Source.Dispose();
         dltest_ctl_release(ctl);
     });
@@ -316,7 +328,7 @@ public sealed class NativeFlatTests(NativeFixture fixture)
             else if (pick < 72 && n >= 2)
             {
                 op = "move_range";
-                var from = rng.Next(1, n); var cnt = rng.Next(1, Math.Min(4, n - from) + 1); h.MoveRange(from, cnt, rng.Next(from));
+                var (from, cnt, to) = NativeTest.RandomRangeMove(rng, n, 4); h.MoveRange(from, cnt, to);
             }
             else if (pick < 80) { op = "update"; h.UpdateNoWait(rng.Next(n)); }
             else if (pick < 86) { op = "reload"; h.ReloadKeys(h.Model.Where(_ => rng.Next(4) != 0).Cast<long>().Concat(new[] { Fresh() }).OrderBy(_ => rng.Next()).ToArray()); }
@@ -351,7 +363,7 @@ public sealed class NativeFlatTests(NativeFixture fixture)
             if (n == 0 || pick == 0) h.InsertStrings(rng.Next(n + 1), Enumerable.Range(0, rng.Next(1, 4)).Select(_ => Fresh()).ToArray());
             else if (pick == 1) { var at = rng.Next(n); h.Remove(at, rng.Next(1, Math.Min(3, n - at) + 1)); }
             else if (pick == 2 && n >= 2) { var from = rng.Next(n); h.Move(from, (from + rng.Next(1, n)) % n); }
-            else if (n >= 2) { var from = rng.Next(1, n); var cnt = rng.Next(1, Math.Min(3, n - from) + 1); h.MoveRange(from, cnt, rng.Next(from)); }
+            else if (n >= 2) { var (from, cnt, to) = NativeTest.RandomRangeMove(rng, n, 3); h.MoveRange(from, cnt, to); }
             if (step % 7 == 0) h.Realize(rng.Next(h.C.Count == 0 ? 1 : h.C.Count) % Math.Max(1, h.C.Count));
         }
         Assert.All(h.C, s => Assert.IsType<string>(s.Key));

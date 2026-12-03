@@ -86,6 +86,8 @@ public sealed class NativeSectionedTests(NativeFixture fixture)
         Assert.Equal(new[] { "-1", "-1" }, h.TakeInner(a));
         h.MoveItems(0, 3, 2, 0); // block move of the items at 3,4 to the front
         Assert.Equal(mode == MoveMode.Move ? new[] { "3>0", "4>1" } : new[] { "-3", "+0", "-4", "+1" }, h.TakeInner(a));
+        h.MoveItems(0, 0, 2, 3); // forward: the block at 0,1 lands at 3 of the list without it, each move 0 -> 4
+        Assert.Equal(mode == MoveMode.Move ? new[] { "0>4", "0>4" } : new[] { "-0", "+4", "-0", "+4" }, h.TakeInner(a));
         h.InsertItems(1, 0, 12);
         h.RemoveItems(1, 2, 1);
 
@@ -209,11 +211,10 @@ public sealed class NativeSectionedTests(NativeFixture fixture)
         Assert.Equal(3, h.Live);
         var sections = h.C.ToArray();
         var ctl = h.Ctl;
-        var baseline = h.LeaseBaseline;
 
         h.C.Dispose();
 
-        Assert.Equal(baseline, NativeTest.Live);
+        Assert.Equal(0, dltest_ctl_live_leases(ctl));
         Assert.All(sections, s =>
         {
             Assert.Null(s.Header.Value); // best effort: header leases are not countable through dltest_live_leases
@@ -224,7 +225,7 @@ public sealed class NativeSectionedTests(NativeFixture fixture)
         SectionsInsert(ctl, 2, 300, 9);
         Ui.Thread.Settle();
         Assert.Equal(0, events);
-        Assert.Equal(baseline, NativeTest.Live);
+        Assert.Equal(0, dltest_ctl_live_leases(ctl));
         h.Source.Dispose();
         dltest_ctl_release(ctl);
     });
@@ -236,13 +237,13 @@ public sealed class NativeSectionedTests(NativeFixture fixture)
         h.InsertPagedSection(0, 100, Enumerable.Range(0, 10).Select(i => (long)i).ToArray(), 3);
         var section = h.C[0];
         Assert.Equal(3, section.Count);
-        var live = NativeTest.Live;
+        var live = h.Live;
 
         section.RequestVisible(0, 1);          // the end is not on screen: nothing to ask
         Assert.Empty(SectionedRequests(h.Ctl));
         section.RequestVisible(0, 2);          // the last row is visible: ask for the row after it
         Assert.Equal(new[] { (0L, 3L) }, SectionedRequests(h.Ctl));
-        Assert.Equal(live, NativeTest.Live);   // requesting never acquires
+        Assert.Equal(live, h.Live);   // requesting never acquires
 
         Assert.Equal(1, dltest_sectioned_load_requested(h.Ctl, 4));
         h.Model[0].Visible = 7;
@@ -266,7 +267,7 @@ public sealed class NativeSectionedTests(NativeFixture fixture)
         paged.RequestVisible(0, 9);
         Assert.Equal(0, dltest_sectioned_load_requested(h.Ctl, 5));
         Assert.Equal(10, paged.Count);
-        Assert.Equal(live, NativeTest.Live);
+        Assert.Equal(live, h.Live);
     });
 
     [Theory, MemberData(nameof(Modes))]
@@ -340,7 +341,7 @@ public sealed class NativeSectionedTests(NativeFixture fixture)
             else if (pick < 34) { op = "header"; h.UpdateHeader(rng.Next(sc)); }
             else if (pick < 50) { var s = rng.Next(sc); op = "item+"; h.InsertItems(s, rng.Next(h.Model[s].Items.Count + 1), Items(rng.Next(1, 4))); }
             else if (pick < 62) { var s = rng.Next(sc); var n = h.Model[s].Items.Count; if (n == 0) continue; op = "item-"; var at = rng.Next(n); h.RemoveItems(s, at, rng.Next(1, Math.Min(3, n - at) + 1)); }
-            else if (pick < 72) { var s = rng.Next(sc); var n = h.Model[s].Items.Count; if (n < 2) continue; op = "item>"; var from = rng.Next(1, n); var cnt = rng.Next(1, Math.Min(3, n - from) + 1); h.MoveItems(s, from, cnt, rng.Next(from)); }
+            else if (pick < 72) { var s = rng.Next(sc); var n = h.Model[s].Items.Count; if (n < 2) continue; op = "item>"; var (from, cnt, to) = NativeTest.RandomRangeMove(rng, n, 3); h.MoveItems(s, from, cnt, to); }
             else if (pick < 78) { var s = rng.Next(sc); var n = h.Model[s].Items.Count; if (n == 0) continue; op = "item~"; h.UpdateItemNoWait(s, rng.Next(n)); }
             else if (pick < 82) { op = "reload"; h.Reload(); }
             else if (pick < 92)

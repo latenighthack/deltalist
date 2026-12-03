@@ -12,6 +12,16 @@ internal static class NativeTest
 
     public static long Live => dltest_live_leases();
 
+    /// <summary>A random range move (any direction) of a list of n >= 2 items: (from, count, to) with to != from, to in [0, n - count].</summary>
+    public static (int From, int Count, int To) RandomRangeMove(Random rng, int n, int maxCount)
+    {
+        var cnt = rng.Next(1, Math.Min(maxCount, n - 1) + 1);
+        var from = rng.Next(n - cnt + 1);
+        var to = rng.Next(n - cnt);
+        if (to >= from) to++;
+        return (from, cnt, to);
+    }
+
     public static void Wait(Func<bool> condition, string what)
     {
         Assert.True(Ui.PumpUntil(condition, TimeSpan.FromSeconds(10)), "Timed out waiting for " + what);
@@ -41,17 +51,13 @@ internal sealed class FlatHarness : IDisposable
     public readonly List<object> Model = new();
     public readonly List<string> Events = new();
     public readonly List<DeltaSlot> Replay = new();
-    public readonly long LeaseBaseline;
     public bool CheckKeys = true;
-    /// <summary>False for lists whose leases dltest_live_leases does not count (the lazyMap -> ifEmpty list).</summary>
-    public bool CheckLeases = true;
     private int _eventCount;
     private int _synced;
 
     public FlatHarness(nint ctl, nint list, MoveMode mode, IEnumerable<object>? model = null)
     {
         Ui.Thread.Drain();
-        LeaseBaseline = NativeTest.Live;
         Ctl = ctl;
         if (model != null) Model.AddRange(model); else CheckKeys = false;
         Source = NativeList.FromOwnedHandle(list);
@@ -104,7 +110,8 @@ internal sealed class FlatHarness : IDisposable
         }
     }
 
-    public long Live => NativeTest.Live - LeaseBaseline;
+    /// <summary>The native lease count of this controller's list (dltest_ctl_live_leases).</summary>
+    public long Live => dltest_ctl_live_leases(Ctl);
     public string[] TakeEvents() { var r = Events.ToArray(); Events.Clear(); return r; }
 
     private bool Matches()
@@ -144,7 +151,7 @@ internal sealed class FlatHarness : IDisposable
                 Assert.Equal(0, C[i].Kind);
             }
         }
-        if (CheckLeases) Assert.Equal(ExpectedLeases(), Live);
+        Assert.Equal(ExpectedLeases(), Live);
     }
 
     public void Realize(int index) => C.Realize(C[index]);
@@ -182,10 +189,8 @@ internal sealed class FlatHarness : IDisposable
 
     public void MoveRange(int from, int count, int to)
     {
-        // Only backward ranges (to < from): there the `count` single moves from+k -> to+k the host receives (deltalist-core's
-        // counted Move) equal the block move the scripted source publishes as its snapshot. For to > from the two disagree
-        // (a bug in the shared library, reported separately), so forward ranges are not scripted from here.
-        Assert.True(to < from, "forward dltest_flat_move_range is inconsistent in the shared library");
+        // `to` is the index of the first moved item after the block left `from`; forward (to > from) and backward ranges.
+        Assert.InRange(to, 0, Model.Count - count);
         var chunk = Model.GetRange(from, count); Model.RemoveRange(from, count); Model.InsertRange(to, chunk);
         Check(dltest_flat_move_range(Ctl, from, count, to), "move_range");
         Sync();

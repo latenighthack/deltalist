@@ -26,7 +26,6 @@ internal sealed class SectionedHarness : IDisposable
     public readonly List<Sec> Model = new();
     public readonly List<string> OuterEvents = new();
     public readonly Dictionary<DeltaSection, List<string>> InnerEvents = new();
-    public readonly long LeaseBaseline;
     private readonly List<DeltaSection> _outerReplay = new();
     private readonly Dictionary<DeltaSection, List<DeltaSlot>> _innerReplay = new();
     private Dictionary<long, object> _sectionIds = new();
@@ -37,7 +36,6 @@ internal sealed class SectionedHarness : IDisposable
     public SectionedHarness(nint ctl, nint list, MoveMode mode)
     {
         Ui.Thread.Drain();
-        LeaseBaseline = NativeTest.Live;
         Ctl = ctl;
         Source = NativeSectionedList.FromOwnedHandle(list);
         C = new SectionedDeltaCollection(Source) { MoveMode = mode };
@@ -53,7 +51,8 @@ internal sealed class SectionedHarness : IDisposable
         return new SectionedHarness(c, l, mode);
     }
 
-    public long Live => NativeTest.Live - LeaseBaseline;
+    /// <summary>The native item lease count of this controller's list (dltest_ctl_live_leases).</summary>
+    public long Live => dltest_ctl_live_leases(Ctl);
     public string[] TakeOuter() { var r = OuterEvents.ToArray(); OuterEvents.Clear(); return r; }
     public string[] TakeInner(DeltaSection s) { var l = InnerEvents[s]; var r = l.ToArray(); l.Clear(); return r; }
 
@@ -236,10 +235,10 @@ internal sealed class SectionedHarness : IDisposable
         Sync();
     }
 
-    /// <summary>Backward ranges only (to &lt; from), as for flat lists.</summary>
+    /// <summary>`to` is the index of the first moved item after the block left `from`; forward or backward.</summary>
     public void MoveItems(int section, int from, int count, int to)
     {
-        Assert.True(to < from);
+        Assert.InRange(to, 0, Model[section].Items.Count - count);
         var s = Model[section]; var chunk = s.Items.GetRange(from, count); s.Items.RemoveRange(from, count); s.Items.InsertRange(to, chunk);
         Check(dltest_section_items_move(Ctl, section, from, count, to), "items_move");
         Sync();

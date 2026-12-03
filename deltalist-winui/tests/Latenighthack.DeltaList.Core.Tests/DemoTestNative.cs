@@ -74,6 +74,8 @@ internal static unsafe partial class DemoTestNative
     internal static partial long dltest_soft_load_requested(nint ctl);
     [LibraryImport(Lib)] [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial long dltest_live_leases();
+    [LibraryImport(Lib)] [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial long dltest_ctl_live_leases(nint ctl);
 
     [LibraryImport(Lib)] [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial nint dltest_sectioned_new(nint* list);
