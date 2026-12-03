@@ -19,8 +19,9 @@ public sealed class DeltaSlot : INotifyPropertyChanged
     private bool _isLoaded;
     private object? _value;
 
-    internal DeltaSlot(object key, int kind, bool loaded, bool hasKey)
+    internal DeltaSlot(object key, int kind, bool loaded, bool hasKey, IDeltaRealizer? owner = null)
     {
+        Owner = owner;
         _key = key;
         _kind = kind;
         _isLoaded = loaded;
@@ -36,6 +37,12 @@ public sealed class DeltaSlot : INotifyPropertyChanged
     public object Key => _key;
 
     public bool IsLoaded => _isLoaded;
+
+    /// <summary>
+    /// The realizer that owns this slot's lease: the <see cref="DeltaCollection"/>, or for a sectioned item the
+    /// <see cref="DeltaSection"/>. Null for a section header (the sectioned collection holds header leases itself).
+    /// </summary>
+    public IDeltaRealizer? Owner { get; }
 
     /// <summary>The row object while a realized container holds this slot's lease; otherwise null.</summary>
     public object? Value => _value;

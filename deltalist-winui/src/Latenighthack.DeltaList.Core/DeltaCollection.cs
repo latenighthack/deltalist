@@ -35,7 +35,7 @@ public enum MoveMode
 /// the same index is reused. A slot that becomes unloaded keeps its Key.
 /// </para>
 /// </summary>
-public class DeltaCollection : IList, IEnumerable<DeltaSlot>, INotifyCollectionChanged, INotifyPropertyChanged, IDisposable
+public class DeltaCollection : IDeltaRealizer, IList, IEnumerable<DeltaSlot>, INotifyCollectionChanged, INotifyPropertyChanged, IDisposable
 {
     private static readonly PropertyChangedEventArgs CountArgs = new(nameof(Count));
     private static readonly PropertyChangedEventArgs IndexerArgs = new("Item[]");
@@ -79,6 +79,9 @@ public class DeltaCollection : IList, IEnumerable<DeltaSlot>, INotifyCollectionC
 
     public int Count => _mirror.Count;
     public DeltaSlot this[int index] => _mirror[index];
+
+    /// <summary>The slot's current index, or -1.</summary>
+    public int IndexOf(DeltaSlot slot) => slot == null ? -1 : IndexOfSlot(slot);
 
     /// <summary>Asks the source to load the unloaded positions in [first, last]. Never acquires.</summary>
     public void RequestVisible(int first, int last)
@@ -234,7 +237,7 @@ public class DeltaCollection : IList, IEnumerable<DeltaSlot>, INotifyCollectionC
             DeltaSlot slot;
             if (loaded && key != null)
             {
-                if (_byKey.ContainsKey(key)) slot = new DeltaSlot(key, kind, true, true); // duplicate key: not cached
+                if (_byKey.ContainsKey(key)) slot = new DeltaSlot(key, kind, true, true, this); // duplicate key: not cached
                 else
                 {
                     if (!oldByKey.TryGetValue(key, out var reused)) reused = TakeRemoved(key);
@@ -244,7 +247,7 @@ public class DeltaCollection : IList, IEnumerable<DeltaSlot>, INotifyCollectionC
                         slot.SetKind(kind);
                         slot.SetLoaded(true);
                     }
-                    else slot = new DeltaSlot(key, kind, true, true);
+                    else slot = new DeltaSlot(key, kind, true, true, this);
                     _byKey[key] = slot;
                 }
             }
@@ -286,7 +289,7 @@ public class DeltaCollection : IList, IEnumerable<DeltaSlot>, INotifyCollectionC
             {
                 var slot = TakeRemoved(key);
                 if (slot != null) { slot.SetKind(kind); slot.SetLoaded(true); }
-                else slot = new DeltaSlot(key, kind, true, true);
+                else slot = new DeltaSlot(key, kind, true, true, this);
                 _byKey[key] = slot;
                 slots[k] = slot;
             }
@@ -390,7 +393,7 @@ public class DeltaCollection : IList, IEnumerable<DeltaSlot>, INotifyCollectionC
         if (loaded && (kind < 0 || key == null)) { loaded = false; kind = -1; key = null; }
     }
 
-    private static DeltaSlot NewPlaceholder() => new(new UnloadedKey(), -1, false, false);
+    private DeltaSlot NewPlaceholder() => new(new UnloadedKey(), -1, false, false, this);
 
     private void Raise(NotifyCollectionChangedEventArgs args, bool changesCount = true)
     {
