@@ -9,9 +9,8 @@ namespace Latenighthack.DeltaList.Tests;
 /// Undisposed native handles over a real list: the finalizer thread never calls the ABI. It posts the release, which
 /// runs on the UI thread (a release from any other thread aborts the debug Kotlin binary, so a wrong-thread release
 /// would take the test process down), and in Debug builds it reports the leak.
-/// NOTE: an undisposed DeltaCollection / SectionedDeltaCollection is never finalized at all: the native view keeps a
-/// strong GCHandle to itself (and through it to its sink, the collection and every lease) until Dispose, so it cannot
-/// be tested here; the handle-level behavior below is what a dropped lease or list gets.
+/// The native callback ctx is a weak GCHandle, so an undisposed (dropped) DeltaCollection / SectionedDeltaCollection is
+/// collected; its ViewHandle and the leases of its realized slots then finalize like any other handle.
 /// </summary>
 [Collection(NativeCollection.Name)]
 public sealed class NativeFinalizationTests(NativeFixture fixture)
@@ -181,4 +180,90 @@ public sealed class NativeFinalizationTests(NativeFixture fixture)
         }
         finally { DeltaListDiagnostics.LeakDetected -= OnLeak; }
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AbandonCollection(nint list, nint ctl)
+    {
+        var source = NativeList.FromOwnedHandle(list);
+        var c = new DeltaCollection(source);
+        NativeTest.Wait(() => c.Count == 3, "the initial reload");
+        c.Realize(c[0]);
+        c.Realize(c[2]);
+        Keep.Add(source); // the list handle is not what this test drops
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AbandonSectionedCollection(nint list, nint ctl)
+    {
+        var source = NativeSectionedList.FromOwnedHandle(list);
+        var c = new SectionedDeltaCollection(source);
+        NativeTest.Wait(() => true, "");
+        SectionsInsert(ctl, 0, 100, 1, 2);
+        SectionsInsert(ctl, 1, 200, 3);
+        NativeTest.Wait(() => c.Count == 2, "the sections");
+        c[0].Realize(c[0][0]);
+        c[0].Realize(c[0][1]);
+        c[1].Realize(c[1][0]);
+        KeepSectioned.Add(source);
+    }
+
+    private static readonly List<NativeList> Keep = new();
+    private static readonly List<NativeSectionedList> KeepSectioned = new();
+
+    private void DroppedCollection(bool sectioned)
+    {
+        var leaks = new List<(string Type, int Thread)>();
+        void OnLeak(string t) { lock (leaks) leaks.Add((t, Environment.CurrentManagedThreadId)); }
+        var unhandled = new List<Exception>();
+        void OnUnhandled(Exception e) { lock (unhandled) unhandled.Add(e); }
+        DeltaListDiagnostics.LeakDetected += OnLeak;
+        DeltaCollection.UnhandledException += OnUnhandled;
+        try
+        {
+            var (ctl, baseline, uiThread, uiUnhandled) = fixture.UiThread.Run(() =>
+            {
+                Ui.Thread.Drain();
+                var before = NativeTest.Live;
+                var (c, l) = sectioned ? SectionedNew() : FlatNew(1, 2, 3);
+                if (sectioned) AbandonSectionedCollection(l, c); else AbandonCollection(l, c);
+                Assert.Equal(before + (sectioned ? 3 : 2), NativeTest.Live);
+                return (c, before, Environment.CurrentManagedThreadId, Ui.Thread.UnhandledExceptions.Count);
+            });
+
+            CollectOffTheUiThread();
+
+            fixture.UiThread.Run(() =>
+            {
+                Assert.True(Ui.PumpUntil(() => NativeTest.Live == baseline, TimeSpan.FromSeconds(10)),
+                    $"leases not released (live {NativeTest.Live - baseline} above baseline)");
+                Ui.Thread.Settle(); // the view release was posted too
+                // A further delta reaches no collection: the view is released and nothing crashes.
+                if (sectioned) SectionsInsert(ctl, 2, 300, 9); else DemoTestNative.Insert(ctl, 0, 99);
+                Ui.Thread.Settle();
+                Assert.Equal(baseline, NativeTest.Live);
+                Assert.Equal(uiUnhandled, Ui.Thread.UnhandledExceptions.Count);
+                if (sectioned) foreach (var s in KeepSectioned) s.Dispose(); else foreach (var s in Keep) s.Dispose();
+                Keep.Clear(); KeepSectioned.Clear();
+                dltest_ctl_release(ctl);
+            });
+            lock (unhandled) Assert.Empty(unhandled);
+#if DEBUG
+            lock (leaks)
+            {
+                var view = Assert.Single(leaks, l => l.Type == (sectioned ? nameof(SectionedViewHandle) : nameof(ViewHandle)));
+                Assert.NotEqual(uiThread, view.Thread);
+                Assert.Contains(leaks, l => l.Type == nameof(LeaseHandle));
+            }
+#endif
+        }
+        finally
+        {
+            DeltaListDiagnostics.LeakDetected -= OnLeak;
+            DeltaCollection.UnhandledException -= OnUnhandled;
+        }
+    }
+
+    [Fact] public void ADroppedDeltaCollectionIsCollectedAndItsViewAndLeasesAreReleasedOnTheUiThread() => DroppedCollection(false);
+
+    [Fact] public void ADroppedSectionedDeltaCollectionIsCollectedAndItsViewAndLeasesAreReleasedOnTheUiThread() => DroppedCollection(true);
 }

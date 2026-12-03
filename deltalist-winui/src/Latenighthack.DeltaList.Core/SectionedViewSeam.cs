@@ -46,7 +46,7 @@ internal sealed unsafe class NativeSectionedView : ISectionedView
     {
         ArgumentNullException.ThrowIfNull(source);
         _sink = sink;
-        _ctx = GCHandle.Alloc(this);
+        _ctx = GCHandle.Alloc(this, GCHandleType.Weak); // weak: native code must not keep the collection alive
         var callbacks = new DlSectionedCallbacks
         {
             Begin = &OnBegin,
@@ -74,7 +74,7 @@ internal sealed unsafe class NativeSectionedView : ISectionedView
             _ctx.Free();
             throw new DeltaListException(DeltaListErrorCode.InvalidArgument, "dl_sectioned_collect returned NULL.");
         }
-        _handle = new SectionedViewHandle(view);
+        _handle = new SectionedViewHandle(view, _ctx); // frees the ctx after the view is released
     }
 
     private nint View => _handle.DangerousGetHandle();
@@ -104,8 +104,7 @@ internal sealed unsafe class NativeSectionedView : ISectionedView
     {
         if (_disposed) return;
         _disposed = true;
-        _handle.Dispose(); // callbacks stop before this returns
-        if (_ctx.IsAllocated) _ctx.Free();
+        _handle.Dispose(); // callbacks stop before this returns; the handle frees the ctx after dl_*view_release
     }
 
     private static NativeSectionedView? From(nint ctx) => ctx == 0 ? null : GCHandle.FromIntPtr(ctx).Target as NativeSectionedView;

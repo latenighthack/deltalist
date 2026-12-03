@@ -58,7 +58,7 @@ internal sealed unsafe class NativeListView : IListView
     {
         ArgumentNullException.ThrowIfNull(source);
         _sink = sink;
-        _ctx = GCHandle.Alloc(this);
+        _ctx = GCHandle.Alloc(this, GCHandleType.Weak); // weak: native code must not keep the collection alive
         var callbacks = new DlListCallbacks
         {
             Begin = &OnBegin,
@@ -85,7 +85,7 @@ internal sealed unsafe class NativeListView : IListView
             _ctx.Free();
             throw new DeltaListException(DeltaListErrorCode.InvalidArgument, "dl_list_collect returned NULL.");
         }
-        _handle = new ViewHandle(view);
+        _handle = new ViewHandle(view, _ctx); // frees the ctx after the view is released
     }
 
     private nint View => _handle.DangerousGetHandle();
@@ -108,8 +108,7 @@ internal sealed unsafe class NativeListView : IListView
     {
         if (_disposed) return;
         _disposed = true;
-        _handle.Dispose(); // callbacks stop before this returns
-        if (_ctx.IsAllocated) _ctx.Free();
+        _handle.Dispose(); // callbacks stop before this returns; the handle frees the ctx after dl_*view_release
     }
 
     private static NativeListView? From(nint ctx) => ctx == 0 ? null : GCHandle.FromIntPtr(ctx).Target as NativeListView;

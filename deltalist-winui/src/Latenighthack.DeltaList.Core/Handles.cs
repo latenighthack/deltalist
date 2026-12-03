@@ -60,14 +60,37 @@ public sealed class SectionedListHandle : DeltaListHandle
 
 public sealed class ViewHandle : DeltaListHandle
 {
+    private GCHandle _callbackContext;
+
     public ViewHandle(nint owned) : base(owned) { }
-    protected override void ReleaseNative(nint native) => Native.dl_view_release(native);
+
+    /// <summary>
+    /// <paramref name="callbackContext"/> is the (weak) GCHandle whose pointer was given to native code as the callback
+    /// ctx. It is freed only after dl_view_release returned, because native code may call back until then.
+    /// </summary>
+    internal ViewHandle(nint owned, GCHandle callbackContext) : base(owned) { _callbackContext = callbackContext; }
+
+    protected override void ReleaseNative(nint native)
+    {
+        try { Native.dl_view_release(native); }
+        finally { if (_callbackContext.IsAllocated) _callbackContext.Free(); }
+    }
 }
 
 public sealed class SectionedViewHandle : DeltaListHandle
 {
+    private GCHandle _callbackContext;
+
     public SectionedViewHandle(nint owned) : base(owned) { }
-    protected override void ReleaseNative(nint native) => Native.dl_sview_release(native);
+
+    /// <summary>As <see cref="ViewHandle"/>: the weak callback ctx is freed after dl_sview_release returned.</summary>
+    internal SectionedViewHandle(nint owned, GCHandle callbackContext) : base(owned) { _callbackContext = callbackContext; }
+
+    protected override void ReleaseNative(nint native)
+    {
+        try { Native.dl_sview_release(native); }
+        finally { if (_callbackContext.IsAllocated) _callbackContext.Free(); }
+    }
 }
 
 public sealed class LeaseHandle : DeltaListHandle
