@@ -3,6 +3,7 @@
 package com.latenighthack.deltalist.nativeabi
 
 import cnames.structs.dl_error_s
+import cnames.structs.dl_lease_s
 import cnames.structs.dl_list_s
 import cnames.structs.dl_view_s
 import com.latenighthack.deltalist.Change
@@ -11,6 +12,7 @@ import com.latenighthack.deltalist.DeltaList
 import com.latenighthack.deltalist.SoftList
 import com.latenighthack.deltalist.SoftValue
 import com.latenighthack.deltalist.Stable
+import com.latenighthack.deltalist.acquireItemOrGet
 import com.latenighthack.deltalist.isLoadedAt
 import com.latenighthack.deltalist.nativeabi.c.dl_list_callbacks
 import com.latenighthack.deltalist.nativeabi.c.dl_value
@@ -59,11 +61,6 @@ public fun <T> DeltaList<T>.forDesktop(
 /** Gives a `dl_list*` to the host. The host releases it once with `dl_list_release`. */
 public fun DesktopList<*>.toHandle(): CPointer<dl_list_s> = Handles.create(HandleKind.List, this)
 
-/** A tracked lease (T04): released when the view is released. */
-internal interface TrackedLease {
-    fun releaseTracked()
-}
-
 /** A snapshot position: [snapshot] is the snapshot to read, [index] the position in it. */
 internal class SlotRef(val snapshot: SoftList<Any?>, val index: Int)
 
@@ -95,7 +92,7 @@ internal class DesktopView(
     private val list: DesktopList<*>,
     private val callbacks: CopiedCallbacks,
     private val ctx: COpaquePointer?,
-) : HandleOwner {
+) : HandleOwner, LeaseOwner {
     private val scope = CoroutineScope(SupervisorJob())
     private var job: Job? = null
 
@@ -103,13 +100,13 @@ internal class DesktopView(
     private var current: SoftList<Any?>? = null
     private var previous: SoftList<Any?>? = null
 
-    var released = false
+    override var released = false
         private set
     var failedState = false
         private set
 
-    /** Leases the view must release when it is released (T04). */
-    internal val tracked = LinkedHashSet<TrackedLease>()
+    /** Leases the view must release when it is released. */
+    override val tracked: MutableSet<TrackedLease> = LinkedHashSet()
 
     private val stopped: Boolean get() = released || failedState
 
@@ -208,6 +205,46 @@ internal class DesktopView(
     fun isLoaded(index: Long): Boolean {
         val slot = slotRef(index) ?: return false
         return Delta(slot.snapshot, Change.Reload).isLoadedAt(slot.index)
+    }
+
+    /**
+     * Pins the item at running [index] and returns an owned `dl_lease*`, or null when it is not loaded, out of range, or
+     * a row being removed whose snapshot no longer holds it. Never requests a page.
+     */
+    fun acquire(index: Long): CPointer<dl_lease_s>? {
+        val slot = slotRef(index) ?: return null
+        return try {
+            val lease = slot.snapshot.acquireItemOrGet(slot.index) ?: return null
+            DesktopLease.create(this, lease)
+        } catch (t: Throwable) {
+            fail(t)
+            null
+        }
+    }
+
+    /** `SoftValue.NotLoaded.request()` for the slot at running [index]; does nothing for a loaded slot. Never acquires. */
+    fun request(index: Long) {
+        if (stopped) return
+        val slot = slotRef(index) ?: return
+        try {
+            if (Delta(slot.snapshot, Change.Reload).isLoadedAt(slot.index)) return
+            deferringDelivery { (slot.snapshot.softGet(slot.index) as? SoftValue.NotLoaded)?.request() }
+        } catch (t: Throwable) {
+            fail(t)
+        }
+    }
+
+    /** Requests every unloaded position in the inclusive range, clamped to the list. Stateless, like React's. */
+    fun visibleRange(first: Long, last: Long) {
+        val size = coords.size.toLong()
+        if (released || size == 0L || last < first) return
+        val from = maxOf(first, 0L)
+        val to = minOf(last, size - 1)
+        var i = from
+        while (i <= to) {
+            request(i)
+            i++
+        }
     }
 
     /** The loaded item at running [index], or null (not loaded, out of range). A throwing source is routed to `failed`. */
@@ -316,4 +353,19 @@ public fun dl_view_key_into(view: CPointer<dl_view_s>?, index: Long, out: CPoint
         val v = viewOf(view)
         if (v == null) out.setNull() else writeViewKey(v, index, out)
     }
+}
+
+/** Pins the item at running [index]; NULL when not loaded or out of range. Never requests a page. */
+@CName("dl_view_acquire")
+public fun dl_view_acquire(view: CPointer<dl_view_s>?, index: Long): CPointer<dl_lease_s>? =
+    exported("dl_view_acquire", null) { viewOf(view)?.acquire(index) }
+
+@CName("dl_view_request")
+public fun dl_view_request(view: CPointer<dl_view_s>?, index: Long) {
+    exported("dl_view_request", Unit) { viewOf(view)?.request(index) }
+}
+
+@CName("dl_view_visible_range")
+public fun dl_view_visible_range(view: CPointer<dl_view_s>?, first: Long, last: Long) {
+    exported("dl_view_visible_range", Unit) { viewOf(view)?.visibleRange(first, last) }
 }

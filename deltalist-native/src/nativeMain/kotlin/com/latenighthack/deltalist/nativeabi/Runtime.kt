@@ -33,6 +33,12 @@ internal object DesktopRuntime {
         logError("$name: unhandled ${t::class.simpleName}: ${t.message}")
     }
 
+    /**
+     * While positive, [DesktopDispatchers.Main] posts instead of running inline, so a source that reacts to a request
+     * synchronously delivers its delta on the next turn of the host's loop and never inside the host's call.
+     */
+    var deferDepth: Int = 0
+
     fun init(post: dl_post_fn?) {
         this.post = post
         generation += 1
@@ -68,7 +74,7 @@ internal fun checkUiThread(name: String) {
  */
 public object DesktopDispatchers {
     public val Main: CoroutineDispatcher = object : CoroutineDispatcher() {
-        override fun isDispatchNeeded(context: CoroutineContext): Boolean = !isOnUiThread()
+        override fun isDispatchNeeded(context: CoroutineContext): Boolean = !isOnUiThread() || DesktopRuntime.deferDepth > 0
 
         override fun dispatch(context: CoroutineContext, block: Runnable) {
             val post = DesktopRuntime.post ?: error("dl_runtime_init has not been called")
@@ -119,5 +125,15 @@ internal inline fun <R> exportedCatching(name: String, onError: (Throwable) -> R
     } catch (t: Throwable) {
         DesktopRuntime.unhandledHandler(name, t)
         onError(t)
+    }
+}
+
+/** Runs [block] with delta delivery deferred to the host's next turn (see [DesktopRuntime.deferDepth]). */
+internal inline fun <R> deferringDelivery(block: () -> R): R {
+    DesktopRuntime.deferDepth++
+    try {
+        return block()
+    } finally {
+        DesktopRuntime.deferDepth--
     }
 }

@@ -11,6 +11,11 @@ import com.latenighthack.deltalist.nativeabi.dl_value_free
 import com.latenighthack.deltalist.nativeabi.shim.dl_test_bind
 import com.latenighthack.deltalist.nativeabi.dl_list_collect
 import com.latenighthack.deltalist.nativeabi.dl_list_release
+import com.latenighthack.deltalist.nativeabi.dl_lease_item
+import com.latenighthack.deltalist.nativeabi.dl_lease_release
+import com.latenighthack.deltalist.nativeabi.dl_view_acquire
+import com.latenighthack.deltalist.nativeabi.dl_view_request
+import com.latenighthack.deltalist.nativeabi.dl_view_visible_range
 import com.latenighthack.deltalist.nativeabi.dl_view_count
 import com.latenighthack.deltalist.nativeabi.dl_view_key_into
 import com.latenighthack.deltalist.nativeabi.dl_view_kind
@@ -50,5 +55,10 @@ internal object DesktopAbiTestBinding {
         bind("dl_view_count", staticCFunction(::dl_view_count))
         bind("dl_view_slot", staticCFunction(::dl_view_slot))
         bind("dl_view_kind", staticCFunction(::dl_view_kind))
+        bind("dl_view_acquire", staticCFunction(::dl_view_acquire))
+        bind("dl_lease_item", staticCFunction(::dl_lease_item))
+        bind("dl_lease_release", staticCFunction(::dl_lease_release))
+        bind("dl_view_request", staticCFunction(::dl_view_request))
+        bind("dl_view_visible_range", staticCFunction(::dl_view_visible_range))
     }
 }

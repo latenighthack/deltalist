@@ -20,6 +20,12 @@ static int32_t (*s_dl_error_kind)(dl_error*);
 static void (*s_dl_error_release)(dl_error*);
 static void (*s_dl_view_key_into)(dl_view*, int64_t, dl_value*);
 
+static dl_lease* (*s_dl_view_acquire)(dl_view*, int64_t);
+static dl_handle* (*s_dl_lease_item)(dl_lease*);
+static void (*s_dl_lease_release)(dl_lease*);
+static void (*s_dl_view_request)(dl_view*, int64_t);
+static void (*s_dl_view_visible_range)(dl_view*, int64_t, int64_t);
+
 static dl_view* (*s_dl_list_collect)(dl_list*, const dl_list_callbacks*, void*);
 static void (*s_dl_view_release)(dl_view*);
 static void (*s_dl_list_release)(dl_list*);
@@ -41,6 +47,11 @@ void dl_list_release(dl_list* l) { s_dl_list_release(l); }
 int64_t dl_view_count(dl_view* v) { return s_dl_view_count(v); }
 dl_slot dl_view_slot(dl_view* v, int64_t i) { return s_dl_view_slot(v, i); }
 int32_t dl_view_kind(dl_view* v, int64_t i) { return s_dl_view_kind(v, i); }
+dl_lease* dl_view_acquire(dl_view* v, int64_t i) { return s_dl_view_acquire(v, i); }
+dl_handle* dl_lease_item(dl_lease* l) { return s_dl_lease_item(l); }
+void dl_lease_release(dl_lease* l) { s_dl_lease_release(l); }
+void dl_view_request(dl_view* v, int64_t i) { s_dl_view_request(v, i); }
+void dl_view_visible_range(dl_view* v, int64_t a, int64_t b) { s_dl_view_visible_range(v, a, b); }
 
 #define DL_BIND(n) if (strcmp(name, #n) == 0) { s_##n = (__typeof__(s_##n))fn; return 1; }
 
@@ -59,5 +70,10 @@ int dl_test_bind(const char* name, void* fn) {
     DL_BIND(dl_view_count)
     DL_BIND(dl_view_slot)
     DL_BIND(dl_view_kind)
+    DL_BIND(dl_view_acquire)
+    DL_BIND(dl_lease_item)
+    DL_BIND(dl_lease_release)
+    DL_BIND(dl_view_request)
+    DL_BIND(dl_view_visible_range)
     return 0;
 }
