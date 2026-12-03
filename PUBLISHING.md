@@ -8,7 +8,7 @@ Published modules:
 
 | Module | Artifact | Type |
 |---|---|---|
-| `deltalist-core` | `com.latenighthack.deltalist:deltalist-core` | KMP (jvm, js, iosX64/Arm64/SimulatorArm64) |
+| `deltalist-core` | `com.latenighthack.deltalist:deltalist-core` | KMP (android, jvm, js, iosX64/Arm64/SimulatorArm64, macosX64/Arm64, linuxX64, linuxArm64, mingwX64) |
 | `deltalist-android-recyclerview` | `com.latenighthack.deltalist:deltalist-android-recyclerview` | Android (aar) |
 | `deltalist-android-compose` | `com.latenighthack.deltalist:deltalist-android-compose` | Android (aar) |
 | `deltalist-android-notifications` | `com.latenighthack.deltalist:deltalist-android-notifications` | Android (aar) |
@@ -16,6 +16,40 @@ Published modules:
 | `deltalist-native` | `com.latenighthack.deltalist:deltalist-native` | KMP (macosArm64, linuxX64, linuxArm64, mingwX64) plus a `headers` zip with `deltalist.h` |
 
 The `demo-*` modules are not published.
+
+### Desktop artifacts
+
+`deltalist-core` publishes `linuxX64`, `linuxArm64` and `mingwX64` klibs
+(`deltalist-core-linuxx64`, `-linuxarm64`, `-mingwx64`). `deltalist-native` publishes klibs
+for `macosArm64`, `linuxX64`, `linuxArm64` and `mingwX64`. Each target publication also carries
+a `-cinterop-deltalist.klib`, which a consumer's Kotlin code needs for the C types
+(`dl_list_s`, `dl_slist_s`) used by `toHandle()`. Windows ARM64 is not published
+(Kotlin/Native has no `mingwArm64`). Apps build their own single Kotlin/Native shared library;
+no shared library is published.
+
+The root `deltalist-native` publication also carries `deltalist-native-<version>-headers.zip`
+with `include/deltalist.h`, byte-identical to
+`deltalist-native/src/nativeInterop/cinterop/deltalist.h`. The zip is a Maven artifact with the
+`headers` classifier; it is not listed in the Gradle module metadata, so resolve it by
+coordinates with the `zip` extension. A Gradle module with variant-aware resolution needs a
+configuration that selects the root metadata variant, otherwise Gradle cannot choose between the
+target variants:
+
+```kotlin
+val deltalistHeaders by configurations.creating {
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, "kotlin-metadata"))
+        attribute(Attribute.of("org.jetbrains.kotlin.platform.type", String::class.java), "common")
+    }
+}
+dependencies {
+    deltalistHeaders("com.latenighthack.deltalist:deltalist-native:<version>:headers@zip")
+}
+// deltalistHeaders.resolve() yields deltalist-native-<version>-headers.zip; unzip it to get include/deltalist.h.
+```
+
+Non-Gradle consumers can download
+`https://repo1.maven.org/maven2/com/latenighthack/deltalist/deltalist-native/<version>/deltalist-native-<version>-headers.zip`.
 
 ## One-time setup
 
@@ -56,8 +90,11 @@ gpg --armor --export-secret-keys <KEY_ID>
 ## Releasing via GitHub Actions (recommended)
 
 `.github/workflows/release.yml` publishes and releases automatically when a `v*` tag is
-pushed. It runs on macOS 26 with Xcode 26.6 so the Apple SDK matches the
+pushed. It runs on an Intel macOS 26 runner with Xcode 26.6 so the Apple SDK matches the
 Kotlin/Native platform libraries and the iOS targets of `deltalist-core` are included.
+Kotlin/Native cross-compiles the Linux and MinGW targets, and `macosArm64`, from that runner, so
+the one `publishToMavenCentral` run publishes every desktop target. The runner needs the Android
+SDK for the `deltalist-core` Android publication, as before.
 CI uses the same pinned Xcode toolchain for hosted lifecycle qualification.
 
 Add these repository secrets (Settings → Secrets and variables → Actions):
@@ -108,4 +145,14 @@ Publish to the local Maven repo (`~/.m2`) with signing disabled:
 
 ```bash
 ./gradlew publishToMavenLocal -PRELEASE_SIGNING_ENABLED=false
+```
+
+To check the desktop artifacts without touching `~/.m2`, publish to a scratch repository
+(the Android publication needs `ANDROID_HOME` set; `-x javaDocReleaseGeneration` matches the
+release workflow):
+
+```bash
+./gradlew :deltalist-core:publishToMavenLocal :deltalist-native:publishToMavenLocal \
+  -Dmaven.repo.local=/tmp/dl-scratch-m2 -PRELEASE_SIGNING_ENABLED=false \
+  --no-configuration-cache -x javaDocReleaseGeneration
 ```
