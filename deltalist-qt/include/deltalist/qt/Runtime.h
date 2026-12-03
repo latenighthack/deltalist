@@ -17,8 +17,13 @@ public:
     Runtime() = delete;
 
     // Calls dl_runtime_init with a post function that queues run(arg) on the application's thread
-    // (Qt::QueuedConnection). The post function may be called from any thread; work posted after the application object
-    // is gone is dropped.
+    // (Qt::QueuedConnection). The post function may be called from any thread. It posts to a QObject of its own that is
+    // created here and deliberately never destroyed, not to the application object.
+    //
+    // Shutdown: work still queued when the application object is destroyed is discarded and never runs, and so is work
+    // posted while it is being destroyed (from its post routines to its destroyed() signal). Posting stays safe from
+    // any thread throughout. Work posted while there is no application object stays queued: it runs only if a new
+    // application object is created on the same thread and processes events, and otherwise never runs.
     //
     // Calling it a second time, with no QCoreApplication, or off the application's thread is a programming error: a
     // debug build (of this library) aborts with a message; a release build logs a qWarning and does nothing.

@@ -25,6 +25,8 @@ struct dl_error_s {
 };
 
 namespace {
+dl_post_fn g_post = nullptr;  // not in State: reset() must not clear it
+
 // Everything handed out stays allocated until reset(), so that a second release is detected rather than crashing.
 struct State {
     dlfake::Counters counters;
@@ -100,6 +102,11 @@ const int64_t *sectionItem(dl_sview *v, int64_t s, int64_t i)
 } // namespace
 
 namespace dlfake {
+
+dl_post_fn postFn()
+{
+    return g_post;
+}
 
 const Counters &counters() { return state().counters; }
 const std::vector<Request> &requests() { return state().requests; }
@@ -236,6 +243,11 @@ void dl_slist_s::fail(const std::string &message, int32_t kind)
 // ---- the C ABI ----------------------------------------------------------------------------------------------
 
 extern "C" {
+
+void dl_runtime_init(dl_post_fn post, void *)
+{
+    g_post = post;
+}
 
 void dl_value_free(dl_value *v)
 {

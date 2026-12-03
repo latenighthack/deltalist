@@ -18,6 +18,7 @@ endfunction()
 deltalist_add_unit_test(tst_unit_listmodel)
 deltalist_add_unit_test(tst_unit_row)
 deltalist_add_unit_test(tst_unit_sectioned)
+deltalist_add_unit_test(tst_unit_runtime)  # its own executable: it creates and destroys the application itself
 
 target_compile_definitions(tst_unit_row PRIVATE
     UNIT_QML_DIR="${CMAKE_CURRENT_SOURCE_DIR}/qml"

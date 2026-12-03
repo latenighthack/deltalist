@@ -30,6 +30,9 @@ struct Request {
     int64_t index;
 };
 
+// The function given to dl_runtime_init; null before that. reset() keeps it (the runtime is initialized once).
+dl_post_fn postFn();
+
 const Counters &counters();
 const std::vector<Request> &requests();
 int requestCount(int64_t index, int64_t section = -1);
