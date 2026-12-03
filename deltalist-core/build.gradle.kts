@@ -53,6 +53,12 @@ kotlin {
         }
     }
 
+    // Desktop targets for the Qt (Linux) and WinUI (Windows) adapters. klib only: the app builds
+    // the single Kotlin/Native shared library, so no framework binaries here (those are Apple-only).
+    linuxX64()
+    linuxArm64()
+    mingwX64()
+
     sourceSets {
         commonMain.dependencies {
             implementation(libs.kotlinx.coroutines.core)
