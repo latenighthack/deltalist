@@ -31,7 +31,7 @@ ColumnLayout {
         model: screen.model
         delegate: DelegateChooser {
             role: "kind"
-            DelegateChoice { roleValue: 0; ItemRowDelegate { noun: "Number" } }
+            DelegateChoice { roleValue: 0; ItemRowDelegate {} }
             DelegateChoice { roleValue: -1; PlaceholderDelegate {} }
         }
         ScrollBar.vertical: ScrollBar {}

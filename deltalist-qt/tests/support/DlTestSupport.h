@@ -34,11 +34,13 @@ class CountingRow : public QObject
     Q_OBJECT
     Q_PROPERTY(int kind READ kind CONSTANT)
     Q_PROPERTY(int serial READ serial CONSTANT)
+    Q_PROPERTY(qint64 itemKey READ itemKey CONSTANT)
 public:
-    explicit CountingRow(int kind, QObject *parent = nullptr);
+    explicit CountingRow(int kind, dl_handle *item, QObject *parent = nullptr);
     ~CountingRow() override;
     int kind() const { return m_kind; }
     int serial() const { return m_serial; }
+    qint64 itemKey() const { return m_itemKey; }  // read from the lease's item at creation; -1 if not an int-keyed item
 
     static std::atomic<int> live;
     static std::atomic<int> created;
@@ -47,6 +49,7 @@ public:
 private:
     int m_kind;
     int m_serial;
+    qint64 m_itemKey;
 };
 
 // The same for section header objects (kept apart so row and header counts do not mix).
@@ -130,6 +133,11 @@ struct FlatFixture
 // QList<qint64> (long long) and int64_t (long on Linux) are distinct types: view the keys as int64_t.
 inline const int64_t *i64(const QList<qint64> &v) { return reinterpret_cast<const int64_t *>(v.constData()); }
 inline int64_t *i64(QList<qint64> &v) { return reinterpret_cast<int64_t *>(v.data()); }
+
+// The scripted item a lease (not null) refers to, as {key, version}; {-1, -1} when it is not an int-keyed item.
+std::pair<qint64, qint64> leasedItem(dl_lease *lease);
+// Acquires the lease of a model row, reads its item and releases it; {-1, -1} when the row has no lease.
+std::pair<qint64, qint64> itemAt(deltalist::LeasingListModel *model, int row);
 
 QList<qint64> iota(qint64 from, qint64 count);
 QString show(const QList<qint64> &v);

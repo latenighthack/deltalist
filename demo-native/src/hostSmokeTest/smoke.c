@@ -5,9 +5,11 @@
  *
  * Built and run by `./gradlew :demo-native:runDemoHostSmokeTest` (macOS host only).
  */
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "deltalist_demo.h"
 
@@ -15,15 +17,23 @@
 typedef struct { void (*run)(void*); void* arg; } task;
 static task queue[4096];
 static int head = 0, tail = 0;
+/* post is callable from any thread (the paginated demo list loads on a background one). */
+static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
 static void post(void (*run)(void* arg), void* arg) {
+    pthread_mutex_lock(&queue_lock);
     queue[tail % 4096] = (task){ run, arg };
     tail++;
+    pthread_mutex_unlock(&queue_lock);
 }
 static void pump(void) {
     int guard = 0;
-    while (head < tail && guard++ < 100000) {
-        task t = queue[head % 4096];
-        head++;
+    while (guard++ < 100000) {
+        pthread_mutex_lock(&queue_lock);
+        int more = head < tail;
+        task t = { 0 };
+        if (more) t = queue[head++ % 4096];
+        pthread_mutex_unlock(&queue_lock);
+        if (!more) break;
         t.run(t.arg);
     }
 }
@@ -135,6 +145,23 @@ static int key_is(dl_view* v, int64_t i, const char* s) {
     return ok;
 }
 
+/* What dltest_item_key / dltest_item_version read through a lease: key * 1000 + version, or -1. */
+static int64_t leased_item(dl_lease* lease) {
+    int64_t key = 0;
+    dl_handle* item = dl_lease_item(lease);
+    if (dltest_item_key(item, &key) != 0) return -1;
+    return key * 1000 + dltest_item_version(item);
+}
+/* Reads a title through a lease, releases the lease and compares. */
+static int title_is(int64_t (*read)(dl_handle*, char*, int64_t), dl_lease* lease, const char* expected) {
+    char buffer[64];
+    int64_t n = read(dl_lease_item(lease), buffer, sizeof buffer);
+    int ok = lease != NULL && n == (int64_t)strlen(expected) && strcmp(buffer, expected) == 0;
+    if (!ok) fprintf(stderr, "smoke: title %lld \"%s\", expected \"%s\"\n", (long long)n, n < 0 ? "" : buffer, expected);
+    dl_lease_release(lease);
+    return ok;
+}
+
 int main(void) {
     dl_runtime_init(post, NULL);
 
@@ -180,7 +207,18 @@ int main(void) {
     CHECK(dltest_live_leases() == 0);
     dl_lease* lease = dl_view_acquire(view, 1);
     CHECK(lease != NULL && dltest_live_leases() == 1);
+    CHECK(leased_item(lease) == 20 * 1000);
+    CHECK(demo_item_title(dl_lease_item(lease), NULL, 0) == -1); /* not a demo item */
+    CHECK(dltest_flat_update(ctl, 1) == 0);
+    pump();
+    CHECK_LOG("begin update(1,1) end");
+    CHECK(leased_item(lease) == 20 * 1000); /* a lease keeps its item */
+    dl_lease* updated = dl_view_acquire(view, 1);
+    CHECK(leased_item(updated) == 20 * 1000 + 1);
+    dl_lease_release(updated);
     dl_lease_release(lease);
+    int64_t unused;
+    CHECK(dltest_item_key(NULL, &unused) == -1 && dltest_item_version(NULL) == -1);
     CHECK(dltest_live_leases() == 0);
     dl_view_release(view);
     dl_list_release(list);
@@ -325,6 +363,10 @@ int main(void) {
     check_items_move(ctl, sview, 2, 3, 0, items_backward, __LINE__);
     dl_lease* item = dl_sview_acquire_item(sview, 0, 0);
     CHECK(item != NULL && dltest_ctl_live_leases(ctl) == 1 && dltest_live_leases() == 1);
+    CHECK(leased_item(item) == 8 * 1000); /* items are now [8 9 10 2 1 7] */
+    dl_lease_release(item);
+    item = dl_sview_acquire_item(sview, 0, 4);
+    CHECK(leased_item(item) == 1 * 1000 + 1); /* key 1, updated once above */
     dl_lease_release(item);
     CHECK(dltest_ctl_live_leases(ctl) == 0 && dltest_live_leases() == 0);
     log[0] = 0;
@@ -352,6 +394,15 @@ int main(void) {
     demo_flat_batch_add();
     pump();
     CHECK(dl_view_count(view) == 6);
+    CHECK(title_is(demo_item_title, dl_view_acquire(view, 0), "Item 1"));
+    CHECK(title_is(demo_item_title, dl_view_acquire(view, 5), "Batch 6"));
+    lease = dl_view_acquire(view, 0);
+    char small[7] = "xxxxxx";
+    CHECK(demo_item_title(dl_lease_item(lease), small, 6) == 6 && small[0] == 0); /* too small: no truncation */
+    CHECK(demo_item_title(dl_lease_item(lease), small, 7) == 6 && strcmp(small, "Item 1") == 0);
+    CHECK(demo_header_title(dl_lease_item(lease), NULL, 0) == -1); /* an item is not a header */
+    CHECK(dltest_item_version(dl_lease_item(lease)) == -1);
+    dl_lease_release(lease);
     log[0] = 0;
     dl_list* empty = demo_empty_row_list();
     dl_view* eview = dl_list_collect(empty, &callbacks, NULL);
@@ -361,6 +412,7 @@ int main(void) {
     demo_flat_clear();
     pump();
     CHECK(dl_view_count(view) == 0 && dl_view_count(eview) == 1 && dl_view_kind(eview, 0) == 1);
+    CHECK(title_is(demo_item_title, dl_view_acquire(eview, 0), ""));
     dl_view_release(eview); dl_list_release(empty);
     dl_view_release(view); dl_list_release(list);
 
@@ -368,6 +420,8 @@ int main(void) {
     sview = dl_sectioned_collect(demo_sections, &scallbacks, NULL);
     pump();
     CHECK(dl_sview_section_count(sview) == 3);
+    CHECK(title_is(demo_header_title, dl_sview_acquire_header(sview, 0), "Favorites"));
+    CHECK(title_is(demo_item_title, dl_sview_acquire_item(sview, 1, 2), "Recent 3"));
     demo_sectioned_add_section();
     pump();
     CHECK(dl_sview_section_count(sview) == 4);
@@ -377,6 +431,14 @@ int main(void) {
     view = dl_list_collect(list, &callbacks, NULL);
     pump();
     CHECK(dl_view_count(view) == 2000);
+    dl_view_request(view, 0);
+    pump();
+    /* The page arrives from a background coroutine after a delay: pump until it does (up to 10 s). */
+    for (int i = 0; i < 1000 && dl_view_slot(view, 3) != DL_SLOT_LOADED; i++) {
+        usleep(10000);
+        pump();
+    }
+    CHECK(title_is(demo_item_title, dl_view_acquire(view, 3), "Number 3"));
     dl_view_release(view); dl_list_release(list);
 
     if (failures) return 1;

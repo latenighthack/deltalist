@@ -150,7 +150,10 @@ Item {
             var row = rowC.createObject(root, { model: s.model, index: 0 })
             compare(dlt.leases, 1)
             dlt.clearCreateLog()
-            for (var i = 1; i <= 10; ++i) row.index = i
+            for (var i = 1; i <= 10; ++i) {
+                row.index = i
+                compare(row.value.itemKey, i)  // the successor lease's item is the new row's item
+            }
             var log = dlt.leasesAtCreate
             compare(log.length, 10)
             // Each new row object was built while the previous lease was still held.

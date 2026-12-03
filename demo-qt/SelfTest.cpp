@@ -69,6 +69,19 @@ bool headerVisible(QQuickItem *item, const QString &section)
     return false;
 }
 
+// Whether an item row (on screen or in the cache buffer) shows this text.
+bool hasRowText(QQuickItem *item, const QString &text)
+{
+    if (item->isVisible() && item->objectName() == QLatin1String("itemRow") && item->property("text").toString() == text)
+        return true;
+    const auto children = item->childItems();
+    for (QQuickItem *child : children) {
+        if (hasRowText(child, text))
+            return true;
+    }
+    return false;
+}
+
 void check(bool ok, const char *what)
 {
     std::printf("%s %s\n", ok ? "ok  " : "FAIL", what);
@@ -132,6 +145,7 @@ int runSelfTest(QQuickWindow *window, DemoActions *actions, const deltalist::Lea
     pump(500);
     report(window, "flat");
     check(rows("itemRow") == 7, "flat shows 7 rows");
+    check(hasRowText(root, QStringLiteral("Batch 6")), "flat rows show item titles");
     shot(window, dir, "flat");
 
     // Paginated: once the first pages have loaded, scroll so that the end of the loaded rows is on screen, with
@@ -140,6 +154,7 @@ int runSelfTest(QQuickWindow *window, DemoActions *actions, const deltalist::Lea
     pump(1500);
     report(window, "paginated, first page");
     check(rows("itemRow") > 0, "paginated shows loaded rows");
+    check(hasRowText(root, QStringLiteral("Number 1")), "paginated rows show numbers");
     const int loaded = loadedPrefix(paginated);
     std::printf("paginated: %d rows loaded\n", loaded);
     QMetaObject::invokeMethod(window, "scrollPaginatedTo", Q_ARG(QVariant, loaded - 8));
@@ -170,6 +185,19 @@ int runSelfTest(QQuickWindow *window, DemoActions *actions, const deltalist::Lea
     report(window, "sectioned");
     check(rows("itemRow") == 9, "sectioned shows 9 rows");
     check(rows("sectionHeader") >= 4, "sectioned shows section headers");
+    check(hasRowText(root, QStringLiteral("Recent 1")), "sectioned rows show item titles");
+    auto *titled =
+        qobject_cast<deltalist::SectionedDeltaListModel *>(window->property("sectionedModel").value<QObject *>());
+    bool headerTitles = titled && titled->sectionCount() == 4;
+    QStringList titles;
+    for (int i = 0; titled && i < titled->sectionCount(); ++i) {
+        const QObject *header = titled->headerAt(i);
+        titles << (header ? header->property("title").toString() : QString());
+    }
+    // The added section was moved to the front.
+    headerTitles = headerTitles && titles == QStringList{QStringLiteral("Section 1"), QStringLiteral("Favorites"),
+                                                         QStringLiteral("Recent"), QStringLiteral("All Items")};
+    check(headerTitles, "section headers show their titles");
     shot(window, dir, "sectioned");
     actions->removeSection(0);
     pump(500);

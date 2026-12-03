@@ -1,10 +1,22 @@
 #pragma once
 
+#include <QByteArray>
 #include <QObject>
 #include <QString>
 #include <deltalist_demo.h>
 
-// What DeltaListRow.value holds. `title` is empty until Kotlin items can be read back; QML then shows the key.
+// Reads a title with demo_item_title / demo_header_title: first its UTF-8 length, then the bytes.
+inline QString demoTitle(int64_t (*read)(dl_handle *, char *, int64_t), dl_handle *handle)
+{
+    const int64_t length = read(handle, nullptr, 0);
+    if (length <= 0)
+        return {};
+    QByteArray utf8(length + 1, '\0');
+    read(handle, utf8.data(), utf8.size());
+    return QString::fromUtf8(utf8.constData(), length);
+}
+
+// What DeltaListRow.value holds.
 class DemoRow : public QObject
 {
     Q_OBJECT
@@ -13,9 +25,8 @@ class DemoRow : public QObject
 public:
     DemoRow(int kind, dl_handle *item)
         : m_kind(kind)
+        , m_title(demoTitle(demo_item_title, item))
     {
-        Q_UNUSED(item)
-        // TODO(Q2): read the item's title here with demo_item_title(item, &value) once that export exists.
     }
     int kind() const { return m_kind; }
     QString title() const { return m_title; }
@@ -32,9 +43,8 @@ class DemoHeader : public QObject
     Q_PROPERTY(QString title READ title CONSTANT)
 public:
     explicit DemoHeader(dl_handle *header)
+        : m_title(demoTitle(demo_header_title, header))
     {
-        Q_UNUSED(header)
-        // TODO(Q2): read the header's title here with demo_header_title(header, &value) once that export exists.
     }
     QString title() const { return m_title; }
 

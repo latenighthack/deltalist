@@ -67,8 +67,30 @@ std::atomic<int> CountingRow::live{0};
 std::atomic<int> CountingRow::created{0};
 QList<qint64> CountingRow::leasesAtCreate;
 
-CountingRow::CountingRow(int kind, QObject *parent)
-    : QObject(parent), m_kind(kind), m_serial(created.fetch_add(1))
+static qint64 itemKeyOf(dl_handle *item)
+{
+    int64_t key = -1;
+    return dltest_item_key(item, &key) == 0 ? qint64(key) : -1;
+}
+
+std::pair<qint64, qint64> leasedItem(dl_lease *lease)
+{
+    dl_handle *item = dl_lease_item(lease);
+    return {itemKeyOf(item), dltest_item_version(item)};
+}
+
+std::pair<qint64, qint64> itemAt(deltalist::LeasingListModel *model, int row)
+{
+    dl_lease *lease = model->acquireRow(row);
+    if (!lease)
+        return {-1, -1};
+    const auto item = leasedItem(lease);
+    dl_lease_release(lease);
+    return item;
+}
+
+CountingRow::CountingRow(int kind, dl_handle *item, QObject *parent)
+    : QObject(parent), m_kind(kind), m_serial(created.fetch_add(1)), m_itemKey(itemKeyOf(item))
 {
     live.fetch_add(1);
     leasesAtCreate.append(dltest_live_leases());
@@ -87,11 +109,11 @@ deltalist::SectionedDeltaListModel::ObjectFactory countingHeaderFactory()
 
 deltalist::ViewModelListModel::RowFactory countingFactory()
 {
-    return [](int kind, dl_handle *) -> QObject * { return new CountingRow(kind); };
+    return [](int kind, dl_handle *item) -> QObject * { return new CountingRow(kind, item); };
 }
 deltalist::SectionedDeltaListModel::ObjectFactory countingObjectFactory()
 {
-    return [](int kind, dl_handle *) -> QObject * { return new CountingRow(kind); };
+    return [](int kind, dl_handle *item) -> QObject * { return new CountingRow(kind, item); };
 }
 
 QList<qint64> iota(qint64 from, qint64 count)

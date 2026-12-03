@@ -662,6 +662,10 @@ private slots:
         const QVariant key = row.key();
         QCOMPARE(key, f.model->rowKey(2));
         QCOMPARE(row.kind(), 0);
+        QCOMPARE(row.value()->property("itemKey").toLongLong(), qint64(20));
+        QCOMPARE(itemAt(f.model, 0), (std::pair<qint64, qint64>{10, 0}));
+        QCOMPARE(itemAt(f.model, 1), (std::pair<qint64, qint64>{11, 0}));
+        QCOMPARE(itemAt(f.model, 2), (std::pair<qint64, qint64>{20, 0}));
         // The section moves to the front: the row's item is now at index 0; the index follows, lease and value stay.
         QObject *value = row.value();
         QCOMPARE(f.moveSection(1, 0), 0);
@@ -671,6 +675,10 @@ private slots:
         QCOMPARE(row.key(), key);
         QCOMPARE(dltest_live_leases(), qint64(1));
         QCOMPARE(f.mismatch(), QString());
+        QCOMPARE(itemAt(f.model, 0), (std::pair<qint64, qint64>{20, 0}));
+        QCOMPARE(f.updateItem(1, 1), 0);
+        pump();
+        QCOMPARE(itemAt(f.model, 2), (std::pair<qint64, qint64>{11, 1}));
     }
 
     void failedSourceEmitsFailed()

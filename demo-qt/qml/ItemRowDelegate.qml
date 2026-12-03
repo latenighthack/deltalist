@@ -6,10 +6,7 @@ import DeltaList
 Item {
     id: row
     required property int index
-    property string noun: "Item"
-    // Titles are not readable yet (DemoRow.title is empty), so rows show their key; UUIDs are shortened.
-    readonly property string text: lease.value && lease.value.title ? lease.value.title
-        : lease.loaded ? noun + " " + String(lease.key).slice(0, 8) : ""
+    readonly property string text: lease.value ? lease.value.title : ""
 
     objectName: "itemRow"
     width: ListView.view ? ListView.view.width : 0

@@ -170,8 +170,14 @@ private slots:
     {
         auto f = FlatFixture::ints({5, 6, 7});
         QSignalSpy applied(f.model, &LeasingListModel::deltaApplied);
+        dl_lease *before = f.model->acquireRow(1);
+        QVERIFY(before != nullptr);
+        QCOMPARE(leasedItem(before), (std::pair<qint64, qint64>{6, 0}));
         QCOMPARE(f.update(1), 0);
         pump();
+        QCOMPARE(itemAt(f.model, 1), (std::pair<qint64, qint64>{6, 1}));     // a re-acquired lease has the new version
+        QCOMPARE(leasedItem(before), (std::pair<qint64, qint64>{6, 0}));     // the held one keeps its item
+        dl_lease_release(before);
         QCOMPARE(f.rec->log, QStringList{"chg(1,1)"});
         QCOMPARE(f.rec->intKeys(), (QList<qint64>{5, 6, 7}));  // same key, different version
         QCOMPARE(applied.count(), 1);

@@ -327,8 +327,31 @@ fun appItems(): CPointer<dl_list_s> =
 
 The `dl_list_s` type comes from the `deltalist-native` cinterop klib, which is published beside
 each target's klib. A sectioned list uses `SectionedDeltaList.forDesktop(kind, headerKind)` and
-gives a `dl_slist*` the same way. Items cross as `dl_handle`; the app reads them through its own
-exported functions.
+gives a `dl_slist*` the same way.
+
+Items cross as `dl_handle`; the app reads them in its own exported functions with
+`itemOrNull<T>()`. It returns null for NULL, a released handle, a handle that is not an item
+handle (such as a `dl_list*`), or an item that is not a `T`. Like the `dl_` functions it is called
+on the UI thread, and it does not take over the handle. How a value goes back to the host is the
+app's choice; this one copies a title into the host's buffer and returns its length:
+
+```kotlin
+import cnames.structs.dl_handle_s
+import com.latenighthack.deltalist.nativeabi.itemOrNull
+import kotlinx.cinterop.ByteVar
+import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.set
+
+@CName("app_item_title")   // int64_t app_item_title(dl_handle* item, char* buffer, int64_t capacity)
+fun appItemTitle(item: CPointer<dl_handle_s>?, buffer: CPointer<ByteVar>?, capacity: Long): Long {
+    val title = item.itemOrNull<Item>()?.title?.encodeToByteArray() ?: return -1
+    if (buffer != null && capacity > title.size) {
+        title.forEachIndexed { i, byte -> buffer[i] = byte }
+        buffer[title.size] = 0
+    }
+    return title.size.toLong()
+}
+```
 
 **Collecting a list.** Each `Delta` is delivered to `dl_list_callbacks` flat: `begin`, then
 either `reload(count)` or the mutations (`insert`, `remove`, `move`, `update`), then `end`.
@@ -655,8 +678,7 @@ cmake --build build/demo-qt
 
 `--self-test <dir>` drives every screen, saves screenshots to `<dir>` and exits; set
 `QT_QPA_PLATFORM=offscreen` to run it without a display. `demo-qt/ci/linux-build.sh` builds and
-self-tests it with Qt 6.8 in Docker. Rows show their keys rather than titles, because the demo
-library cannot read items back yet.
+self-tests it with Qt 6.8 in Docker.
 
 ### Delivery and ownership contracts
 

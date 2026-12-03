@@ -3,7 +3,9 @@
 package com.latenighthack.deltalist.demonative
 
 import com.latenighthack.deltalist.Delta
+import cnames.structs.dl_handle_s
 import com.latenighthack.deltalist.nativeabi.forDesktop
+import com.latenighthack.deltalist.nativeabi.itemOrNull
 import com.latenighthack.deltalist.nativeabi.toHandle
 import com.latenighthack.deltalist.operators.ifEmpty
 import com.latenighthack.deltalist.operators.lazyMap
@@ -11,6 +13,7 @@ import com.latenighthack.deltalist.demo.EmptyStateRow
 import com.latenighthack.deltalist.demo.Item
 import com.latenighthack.deltalist.demo.ListViewModel
 import com.latenighthack.deltalist.demo.PaginatedListViewModel
+import com.latenighthack.deltalist.demo.SectionHeader
 import com.latenighthack.deltalist.demo.SectionedListViewModel
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.COpaquePointer
@@ -150,6 +153,51 @@ public fun demo_sectioned_move_section(from: Long, to: Long) {
 
 @CName("demo_sectioned_clear")
 public fun demo_sectioned_clear() { guarded("demo_sectioned_clear", Unit) { DemoSession.sectioned().clearSections() } }
+
+// ---- Item reads ------------------------------------------------------------------------------------------------
+
+/**
+ * Returns the UTF-8 length of [text] (-1 for null). When [buffer] holds more than that ([capacity] counts the NUL),
+ * writes the text and a NUL; otherwise writes only a NUL, if there is room for one.
+ */
+private fun copyOut(text: String?, buffer: CPointer<ByteVar>?, capacity: Long): Long {
+    val bytes = text?.encodeToByteArray()
+    if (buffer != null && capacity > 0) {
+        val n = if (bytes != null && bytes.size < capacity) bytes.size else 0
+        for (i in 0 until n) buffer[i] = bytes!![i]
+        buffer[n] = 0
+    }
+    return bytes?.size?.toLong() ?: -1L
+}
+
+@CName("demo_item_title")
+public fun demo_item_title(item: CPointer<dl_handle_s>?, buffer: CPointer<ByteVar>?, capacity: Long): Long =
+    guarded("demo_item_title", -1L) {
+        val title = when (val value = item.itemOrNull<Any>()) {
+            is Item -> value.title
+            is Int -> "Number $value"
+            EmptyStateRow -> ""
+            else -> null
+        }
+        copyOut(title, buffer, capacity)
+    }
+
+@CName("demo_header_title")
+public fun demo_header_title(header: CPointer<dl_handle_s>?, buffer: CPointer<ByteVar>?, capacity: Long): Long =
+    guarded("demo_header_title", -1L) { copyOut(header.itemOrNull<SectionHeader>()?.title, buffer, capacity) }
+
+@CName("dltest_item_key")
+public fun dltest_item_key(item: CPointer<dl_handle_s>?, out: CPointer<LongVar>?): Int =
+    guarded("dltest_item_key", INVALID) {
+        val key = item.itemOrNull<TItem>()?.key as? Long
+        if (key == null || out == null) return@guarded INVALID
+        out[0] = key
+        OK
+    }
+
+@CName("dltest_item_version")
+public fun dltest_item_version(item: CPointer<dl_handle_s>?): Long =
+    guarded("dltest_item_version", -1L) { item.itemOrNull<TItem>()?.version?.toLong() ?: -1L }
 
 // ---- Scripted lists --------------------------------------------------------------------------------------------
 

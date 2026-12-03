@@ -64,11 +64,25 @@ void demo_sectioned_remove_item(int64_t section, int64_t index);
 void demo_sectioned_move_section(int64_t from, int64_t to);
 void demo_sectioned_clear(void);                /* reloads with no sections */
 
-/* TODO(Q2): item reads. Blocked on the owner question about a public deltalist-native API that reads a dl_handle*
- * (a lease's item) back into a Kotlin object. Once decided, these go here:
- *   void demo_item_title(dl_handle* item, dl_value* out);     title of an Item (DL_STRING)
- *   void demo_header_title(dl_handle* header, dl_value* out); title of a SectionHeader (DL_STRING)
- * Until then keys and kinds are everything a host can read. */
+/* ------------------------------------------------------------------------------------------------
+ * Item reads: what an item handle (dl_lease_item, or the handle a row factory is given) refers to. The handle is
+ * borrowed. These show how an app exports its own reads (Kotlin: itemOrNull); nothing is added to deltalist.h.
+ *
+ * Titles are copied into the caller's buffer. The return value is the title's UTF-8 length without the NUL, or -1 when
+ * the handle is NULL, released or not an item of an accepted type. When capacity > length the title and a NUL are
+ * written; otherwise only a NUL (when capacity > 0), never a truncated title. Call with (item, NULL, 0) for the length.
+ * ---------------------------------------------------------------------------------------------- */
+
+/* A demo item: the Item title; "Number n" for a paginated number; empty (0) for the empty-state row. */
+int64_t demo_item_title(dl_handle* item, char* buffer, int64_t capacity);
+/* A section header of demo_sectioned_list: its title. */
+int64_t demo_header_title(dl_handle* header, char* buffer, int64_t capacity);
+
+/* A scripted item with an int64 key (flat, soft, empty-row and sectioned items): writes the key and returns 0, or
+ * returns -1 (nothing written) for any other handle, a string-keyed item or a NULL `out`. */
+int32_t dltest_item_key(dl_handle* item, int64_t* out);
+/* The version of a scripted item (0 at creation, bumped by the update calls), or -1 for any other handle. */
+int64_t dltest_item_version(dl_handle* item);
 
 /* ------------------------------------------------------------------------------------------------
  * Scripted flat lists (tests). `out` receives the owned dl_list*; the return value is the controller.
