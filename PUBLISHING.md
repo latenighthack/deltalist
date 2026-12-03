@@ -13,6 +13,7 @@ Published modules:
 | `deltalist-android-compose` | `com.latenighthack.deltalist:deltalist-android-compose` | Android (aar) |
 | `deltalist-android-notifications` | `com.latenighthack.deltalist:deltalist-android-notifications` | Android (aar) |
 | `deltalist-react` | `com.latenighthack.deltalist:deltalist-react` | Kotlin/JS (klib) |
+| `deltalist-native` | `com.latenighthack.deltalist:deltalist-native` | KMP (macosArm64, linuxX64, linuxArm64, mingwX64) plus a `headers` zip with `deltalist.h` |
 
 The `demo-*` modules are not published.
 

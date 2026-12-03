@@ -1,0 +1,5 @@
+# The full ABI header. Kotlin implements every function with @CName; the generated bindings expose the same
+# declarations to Kotlin (used by tests as a host would call them).
+headers = deltalist.h
+headerFilter = deltalist.h
+package = com.latenighthack.deltalist.nativeabi.c

@@ -1,0 +1,43 @@
+# Test-only cinterop. Kotlin/Native executables do not export @CName functions as C symbols (only shared and static
+# libraries do; verified with nm), so a test executable cannot link the real dl_* symbols. This shim defines them as
+# forwarders to function pointers that the tests bind to the Kotlin implementations (staticCFunction(::dl_...)).
+# The tests then call the exported functions with the exact C declarations from deltalist.h, compiled by a C
+# compiler against that header, so a signature drift between header and shim fails here.
+# The real symbols are verified separately in the shared library (see verifyDesktopAbiSymbols).
+#
+# To cover a new function: add a slot, a forwarder and a DL_BIND line, then bind it from DesktopAbiTestBinding.kt.
+headers = deltalist.h
+headerFilter = deltalist.h
+package = com.latenighthack.deltalist.nativeabi.shim
+---
+#include <string.h>
+
+static void (*s_dl_runtime_init)(dl_post_fn, void*);
+static void (*s_dl_value_free)(dl_value*);
+static void (*s_dl_handle_release)(dl_handle*);
+static const char* (*s_dl_error_message)(dl_error*);
+static int32_t (*s_dl_error_kind)(dl_error*);
+static void (*s_dl_error_release)(dl_error*);
+static void (*s_dl_view_key_into)(dl_view*, int64_t, dl_value*);
+
+void dl_runtime_init(dl_post_fn post, void* reserved) { s_dl_runtime_init(post, reserved); }
+void dl_value_free(dl_value* v) { s_dl_value_free(v); }
+void dl_handle_release(dl_handle* h) { s_dl_handle_release(h); }
+const char* dl_error_message(dl_error* e) { return s_dl_error_message(e); }
+int32_t dl_error_kind(dl_error* e) { return s_dl_error_kind(e); }
+void dl_error_release(dl_error* e) { s_dl_error_release(e); }
+void dl_view_key_into(dl_view* v, int64_t i, dl_value* out) { s_dl_view_key_into(v, i, out); }
+
+#define DL_BIND(n) if (strcmp(name, #n) == 0) { s_##n = (__typeof__(s_##n))fn; return 1; }
+
+/* Binds the Kotlin implementation of `name`. Returns 0 for an unknown name. */
+int dl_test_bind(const char* name, void* fn) {
+    DL_BIND(dl_runtime_init)
+    DL_BIND(dl_value_free)
+    DL_BIND(dl_handle_release)
+    DL_BIND(dl_error_message)
+    DL_BIND(dl_error_kind)
+    DL_BIND(dl_error_release)
+    DL_BIND(dl_view_key_into)
+    return 0;
+}
