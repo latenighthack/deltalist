@@ -99,7 +99,6 @@ void DeltaListRow::setModel(LeasingListModel *model)
     if (model) {
         connect(model, &LeasingListModel::deltaApplied, this, &DeltaListRow::sync);
         connect(model, &LeasingListModel::countChanged, this, &DeltaListRow::countChanged);
-        connect(model, &LeasingListModel::countChanged, this, &DeltaListRow::sync);
         connect(model, &LeasingListModel::leasesAboutToBeReleased, this, &DeltaListRow::onLeasesAboutToBeReleased);
     }
     Q_EMIT modelChanged();
