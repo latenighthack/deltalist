@@ -3,7 +3,6 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Microsoft.VisualStudio.TestTools.UnitTesting.AppContainer;
 
 namespace Latenighthack.DeltaList.WinUI.Tests;
 
@@ -16,116 +15,113 @@ public class BindingTests
 
     // ---- Leases follow containers ---------------------------------------------------------------------------
 
-    [UITestMethod]
-    public void ListView_LeasesEqualRealizedContainers_WhileScrolling()
+    [TestMethod]
+    public Task ListView_LeasesEqualRealizedContainers_WhileScrolling() => Ui.RunAsync(async () =>
     {
         using var source = TestSources.CreateFlat(Rows);
         var list = Ui.NewListView(source.Collection);
         Ui.Show(list);
-        source.Settle();
+        await Ui.SettleAsync(list);
         var scroll = Ui.ScrollViewerOf(list);
 
         foreach (var offset in new[] { 0, 3_200, 90_000, 150_000, 319_000, 0 })
         {
             Ui.ScrollTo(scroll, offset);
-            source.Settle();
+            await Ui.SettleAsync(list);
             var containers = Ui.Containers(list);
             Assert.IsTrue(containers.Count > 0 && containers.Count < 500, $"virtualized: {containers.Count} containers at {offset}");
             var loaded = containers.Count(c => ((DeltaSlot)list.ItemFromContainer(c)).IsLoaded);
             Assert.AreEqual(loaded, source.LiveLeases, $"leases vs loaded containers at offset {offset}");
             Assert.AreEqual(containers.Count, DeltaList.GetRealizedCount(list), $"binding tracks every container at offset {offset}");
         }
-    }
+    });
 
-    [UITestMethod]
-    public void ItemsRepeater_LeasesEqualRealizedElements_WhileScrolling()
+    [TestMethod]
+    public Task ItemsRepeater_LeasesEqualRealizedElements_WhileScrolling() => Ui.RunAsync(async () =>
     {
         using var source = TestSources.CreateFlat(Rows);
         var (scroll, repeater) = Ui.NewRepeater(source.Collection);
         Ui.Show(scroll);
-        source.Settle();
+        await Ui.SettleAsync(scroll);
 
         foreach (var offset in new[] { 0, 3_200, 90_000, 150_000, 319_000, 0 })
         {
             Ui.ScrollTo(scroll, offset);
-            source.Settle();
+            await Ui.SettleAsync(scroll);
             var elements = Ui.Elements(repeater);
             Assert.IsTrue(elements.Count > 0 && elements.Count < 500, $"virtualized: {elements.Count} elements at {offset}");
             var loaded = elements.Count(e => repeater.ItemsSourceView.GetAt(repeater.GetElementIndex(e)) is DeltaSlot { IsLoaded: true });
             Assert.AreEqual(loaded, source.LiveLeases, $"leases vs loaded elements at offset {offset}");
             Assert.AreEqual(elements.Count, DeltaList.GetRealizedCount(repeater), $"binding tracks every element at offset {offset}");
         }
-    }
+    });
 
-    [UITestMethod]
-    public void ListView_DisablingReleasesEverything()
+    [TestMethod]
+    public Task ListView_DisablingReleasesEverything() => Ui.RunAsync(async () =>
     {
         using var source = TestSources.CreateFlat(Rows);
         var list = Ui.NewListView(source.Collection);
         Ui.Show(list);
-        source.Settle();
+        await Ui.SettleAsync(list);
         Assert.IsTrue(source.LiveLeases > 0);
         DeltaList.SetEnabled(list, false);
         Assert.AreEqual(0, source.LiveLeases);
         Assert.AreEqual(0, DeltaList.GetRealizedCount(list));
-    }
+    });
 
-    [UITestMethod]
-    public void ListView_ItemsSourceChangeReleasesTheOldSource()
+    [TestMethod]
+    public Task ListView_ItemsSourceChangeReleasesTheOldSource() => Ui.RunAsync(async () =>
     {
         using var first = TestSources.CreateFlat(Rows);
         using var second = TestSources.CreateFlat(Rows);
         var list = Ui.NewListView(first.Collection);
         Ui.Show(list);
-        first.Settle();
+        await Ui.SettleAsync(list);
         Assert.IsTrue(first.LiveLeases > 0);
+        // dltest_live_leases is process wide. Once the list shows the second source, the leases still held are exactly
+        // the second source's realized rows: the old source's leases are gone.
         list.ItemsSource = second.Collection;
-        list.UpdateLayout();
-        Assert.AreEqual(0, first.LiveLeases);
-    }
+        await Ui.SettleAsync(list);
+        var loaded = Ui.Containers(list).Count(c => ((DeltaSlot)list.ItemFromContainer(c)).IsLoaded);
+        Assert.IsTrue(loaded > 0, "the new source is showing rows");
+        Assert.AreEqual(loaded, second.LiveLeases, "only the new source's realized rows hold leases");
+    });
 
-    /// <summary>Unloaded is raised by the framework after layout, so this one waits for the dispatcher.</summary>
+    /// <summary>Unloaded is raised by the framework after layout, so this one waits on the dispatcher until it arrives.</summary>
     [TestMethod]
-    public async Task ListView_AndRepeater_ReleaseEverythingOnUnload()
+    public Task ListView_AndRepeater_ReleaseEverythingOnUnload() => Ui.RunAsync(async () =>
     {
         using var source = TestSources.CreateFlat(Rows);
         using var other = TestSources.CreateFlat(Rows);
-        Microsoft.UI.Xaml.Controls.ListView? list = null;
-        Microsoft.UI.Xaml.Controls.ItemsRepeater? repeater = null;
-        await OnUi(() =>
-        {
-            list = Ui.NewListView(source.Collection);
-            Ui.Show(list);
-            source.Settle();
-            Assert.IsTrue(source.LiveLeases > 0);
-        });
-        await OnUi(() => Ui.Hide());
-        await OnUi(() => Assert.AreEqual(0, source.LiveLeases, "ListView unloaded"));
 
-        await OnUi(() =>
-        {
-            var (scroll, r) = Ui.NewRepeater(other.Collection);
-            repeater = r;
-            Ui.Show(scroll);
-            other.Settle();
-            Assert.IsTrue(other.LiveLeases > 0);
-        });
-        await OnUi(() => Ui.Hide());
-        await OnUi(() => Assert.AreEqual(0, other.LiveLeases, "ItemsRepeater unloaded"));
+        var list = Ui.NewListView(source.Collection);
+        Ui.Show(list);
+        await Ui.SettleAsync(list);
+        Assert.IsTrue(source.LiveLeases > 0);
+        Ui.Hide();
+        await Ui.UntilAsync(() => source.LiveLeases == 0, "ListView unloaded releases every lease");
+
+        var (scroll, repeater) = Ui.NewRepeater(other.Collection);
+        Ui.Show(scroll);
+        await Ui.SettleAsync(scroll);
+        Assert.IsTrue(other.LiveLeases > 0);
+        Ui.Hide();
+        await Ui.UntilAsync(() => other.LiveLeases == 0, "ItemsRepeater unloaded releases every lease");
         GC.KeepAlive(list);
         GC.KeepAlive(repeater);
-    }
+    });
 
     // ---- Delta shapes under both move modes -----------------------------------------------------------------
 
     // The Move question: does ListView accept a CollectionChanged Move (MoveMode.Move), or is Remove+Add needed
-    // (MoveMode.RemoveAdd)? Each mode is its own test; the one that passes on Windows CI answers it.
-    [UITestMethod] public void DeltaShapes_MoveMode_Move() => DeltaShapes(MoveMode.Move, useRepeater: false);
-    [UITestMethod] public void DeltaShapes_MoveMode_RemoveAdd() => DeltaShapes(MoveMode.RemoveAdd, useRepeater: false);
-    [UITestMethod] public void DeltaShapes_Repeater_MoveMode_Move() => DeltaShapes(MoveMode.Move, useRepeater: true);
-    [UITestMethod] public void DeltaShapes_Repeater_MoveMode_RemoveAdd() => DeltaShapes(MoveMode.RemoveAdd, useRepeater: true);
+    // (MoveMode.RemoveAdd)? Each mode is its own test; the one that passes on Windows CI answers it, and each logs
+    // "<control> accepted MoveMode.X" through TestContext when it does.
+    [TestMethod] public Task DeltaShapes_MoveMode_Move() => Ui.RunAsync(() => DeltaShapes(MoveMode.Move, useRepeater: false));
+    [TestMethod] public Task DeltaShapes_MoveMode_RemoveAdd() => Ui.RunAsync(() => DeltaShapes(MoveMode.RemoveAdd, useRepeater: false));
+    [TestMethod] public Task DeltaShapes_Repeater_MoveMode_Move() => Ui.RunAsync(() => DeltaShapes(MoveMode.Move, useRepeater: true));
+    [TestMethod] public Task DeltaShapes_Repeater_MoveMode_RemoveAdd() => Ui.RunAsync(() => DeltaShapes(MoveMode.RemoveAdd, useRepeater: true));
 
-    private void DeltaShapes(MoveMode mode, bool useRepeater)
+    private async Task DeltaShapes(MoveMode mode, bool useRepeater)
     {
         using var source = TestSources.CreateFlat(200);
         source.Collection.MoveMode = mode;
@@ -143,37 +139,40 @@ public class BindingTests
             control = list;
             realized = () => Ui.Containers(list).Count;
         }
+        var name = useRepeater ? "ItemsRepeater" : "ListView";
         Ui.Show(control);
-        source.Settle();
+        await Ui.SettleAsync(control);
+        Assert.AreEqual(200, source.Collection.Count, "initial reload applied");
 
-        void Step(string name, Action change)
+        async Task Step(string step, Action change, int expectedCount)
         {
             change();
-            source.Settle();
-            control.UpdateLayout();
-            Assert.IsTrue(realized() > 0, $"{name}: still showing rows ({mode})");
-            TestContext?.WriteLine($"{(useRepeater ? "ItemsRepeater" : "ListView")} {mode}: {name} accepted, {source.LiveLeases} leases");
+            await Ui.SettleAsync(control);
+            Assert.AreEqual(expectedCount, source.Collection.Count, $"{step}: count ({mode})");
+            Assert.IsTrue(expectedCount == 0 || realized() > 0, $"{step}: still showing rows ({mode})");
+            TestContext?.WriteLine($"{name} {mode}: {step} accepted, {source.LiveLeases} leases");
         }
 
-        Step("add at start", () => source.Add(0));
-        Step("add in middle", () => source.Add(100));
-        Step("add at end", () => source.Add(source.Collection.Count));
-        Step("remove at start", () => source.RemoveAt(0));
-        Step("remove in middle", () => source.RemoveAt(50));
-        Step("remove at end", () => source.RemoveAt(source.Collection.Count - 1));
-        Step("move forward", () => source.Move(3, 60));
-        Step("move backward", () => source.Move(60, 3));
-        Step("move to the end", () => source.Move(0, source.Collection.Count - 1));
-        Step("reset", () => source.Reset(300));
-        Step("reset smaller", () => source.Reset(5));
-        Step("reset empty", () => source.Reset(0));
-        Step("reset after empty", () => source.Reset(50));
+        await Step("add at start", () => source.Add(0), 201);
+        await Step("add in middle", () => source.Add(100), 202);
+        await Step("add at end", () => source.Add(source.Collection.Count), 203);
+        await Step("remove at start", () => source.RemoveAt(0), 202);
+        await Step("remove in middle", () => source.RemoveAt(50), 201);
+        await Step("remove at end", () => source.RemoveAt(source.Collection.Count - 1), 200);
+        await Step("move forward", () => source.Move(3, 60), 200);
+        await Step("move backward", () => source.Move(60, 3), 200);
+        await Step("move to the end", () => source.Move(0, source.Collection.Count - 1), 200);
+        await Step("reset", () => source.Reset(300), 300);
+        await Step("reset smaller", () => source.Reset(5), 5);
+        await Step("reset empty", () => source.Reset(0), 0);
+        await Step("reset after empty", () => source.Reset(50), 50);
+        TestContext?.WriteLine($"{name} accepted every delta shape under MoveMode.{mode}");
     }
 
     // ---- Grouped list with sticky headers -------------------------------------------------------------------
 
-    [UITestMethod]
-    public void GroupedListView_KeepsHeadersAndLeasesThroughSectionChanges()
+    [TestMethod]
+    public Task GroupedListView_KeepsHeadersAndLeasesThroughSectionChanges() => Ui.RunAsync(async () =>
     {
         using var source = TestSources.CreateGrouped(sections: 20, itemsPerSection: 30);
         var list = new ListView { ItemTemplateSelector = Ui.Selector() };
@@ -182,38 +181,41 @@ public class BindingTests
         DeltaList.SetEnabled(list, true);
         list.ItemsSource = DeltaGrouping.CreateViewSource(source.Sections).View;
         Ui.Show(list);
-        source.Settle();
 
-        void Check(string step)
+        async Task Check(string step)
         {
-            source.Settle();
-            list.UpdateLayout();
+            await Ui.SettleAsync(list);
             var headers = Ui.Descendants<ListViewHeaderItem>(list).Count();
             Assert.IsTrue(headers > 0, $"{step}: headers present");
             var containers = Ui.Containers(list);
-            // Header leases are held by the collection itself; the binding holds one lease per row container.
             Assert.AreEqual(containers.Count, DeltaList.GetRealizedCount(list), $"{step}: binding vs containers");
+            // dltest_live_leases counts item leases only: headers are pinned by the collection and are not counted,
+            // so the leases are exactly the realized, loaded row containers.
+            var loaded = containers.Count(c => ((DeltaSlot)list.ItemFromContainer(c)).IsLoaded);
+            Assert.AreEqual(loaded, source.LiveLeases, $"{step}: item leases vs loaded row containers");
         }
 
-        Check("initial");
-        source.InsertSection(0, 5); Check("insert section at start");
-        source.InsertSection(10, 0); Check("insert empty section");
-        source.RemoveSection(3); Check("remove section");
-        source.AddItem(0, 2); Check("add item");
-        source.RemoveItem(0, 0); Check("remove item");
-        Ui.ScrollTo(Ui.ScrollViewerOf(list), 2_000); Check("scrolled");
-        source.RemoveSection(0); Check("remove first section while scrolled");
-    }
+        await Check("initial");
+        source.InsertSection(0, 5); await Check("insert section at start");
+        source.InsertSection(10, 0); await Check("insert empty section");
+        source.RemoveSection(3); await Check("remove section");
+        source.AddItem(0, 2); await Check("add item");
+        source.RemoveItem(0, 0); await Check("remove item");
+        source.UpdateHeader(1); await Check("update header");
+        source.MoveSection(0, 5); await Check("move section");
+        Ui.ScrollTo(Ui.ScrollViewerOf(list), 2_000); await Check("scrolled");
+        source.RemoveSection(0); await Check("remove first section while scrolled");
+    });
 
     // ---- UI Automation ---------------------------------------------------------------------------------------
 
-    [UITestMethod]
-    public void ListViewItemPeers_ReportPositionAndSetSize()
+    [TestMethod]
+    public Task ListViewItemPeers_ReportPositionAndSetSize() => Ui.RunAsync(async () =>
     {
         using var source = TestSources.CreateFlat(500);
         var list = Ui.NewListView(source.Collection);
         Ui.Show(list);
-        source.Settle();
+        await Ui.SettleAsync(list);
         var containers = Ui.Containers(list);
         Assert.IsTrue(containers.Count > 0);
         foreach (var container in containers)
@@ -223,15 +225,15 @@ public class BindingTests
             Assert.AreEqual(index + 1, peer.GetPositionInSet(), $"position of row {index}");
             Assert.AreEqual(500, peer.GetSizeOfSet(), $"set size at row {index}");
         }
-    }
+    });
 
-    [UITestMethod]
-    public void ItemsRepeaterElements_ReportPositionAndSetSize_AndFollowCountChanges()
+    [TestMethod]
+    public Task ItemsRepeaterElements_ReportPositionAndSetSize_AndFollowCountChanges() => Ui.RunAsync(async () =>
     {
         using var source = TestSources.CreateFlat(500);
         var (scroll, repeater) = Ui.NewRepeater(source.Collection);
         Ui.Show(scroll);
-        source.Settle();
+        await Ui.SettleAsync(scroll);
         var elements = Ui.Elements(repeater);
         Assert.IsTrue(elements.Count > 0);
         foreach (var element in elements)
@@ -241,41 +243,20 @@ public class BindingTests
             Assert.AreEqual(500, AutomationProperties.GetSizeOfSet(element), $"set size at element {index}");
             Assert.AreEqual(index + 1, FrameworkElementAutomationPeer.CreatePeerForElement((Microsoft.UI.Xaml.FrameworkElement)element).GetPositionInSet());
         }
-    }
+    });
 
     [TestMethod]
-    public async Task ItemsRepeaterElements_SetSizeFollowsCountChange()
+    public Task ItemsRepeaterElements_SetSizeFollowsCountChange() => Ui.RunAsync(async () =>
     {
         using var source = TestSources.CreateFlat(500);
-        Microsoft.UI.Xaml.Controls.ItemsRepeater? repeater = null;
-        await OnUi(() =>
-        {
-            var (scroll, r) = Ui.NewRepeater(source.Collection);
-            repeater = r;
-            Ui.Show(scroll);
-            source.Settle();
-            source.Add(0);
-        });
+        var (scroll, repeater) = Ui.NewRepeater(source.Collection);
+        Ui.Show(scroll);
+        await Ui.SettleAsync(scroll);
+        source.Add(0);
+        await Ui.SettleAsync(scroll);
         // The refresh is coalesced onto a low-priority dispatcher tick.
-        await OnUi(() => { }, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
-        await OnUi(() =>
-        {
-            foreach (var element in Ui.Elements(repeater!))
-                Assert.AreEqual(501, AutomationProperties.GetSizeOfSet(element));
-        }, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
-    }
-
-    // ---- helpers ---------------------------------------------------------------------------------------------
-
-    private static Task OnUi(Action action, Microsoft.UI.Dispatching.DispatcherQueuePriority priority = Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal)
-    {
-        var tcs = new TaskCompletionSource();
-        var queue = UnitTestApp.MainWindow!.DispatcherQueue;
-        if (!queue.TryEnqueue(priority, () =>
-        {
-            try { action(); tcs.SetResult(); }
-            catch (Exception e) { tcs.SetException(e); }
-        })) tcs.SetException(new InvalidOperationException("DispatcherQueue is shut down"));
-        return tcs.Task;
-    }
+        await Ui.UntilAsync(() => Ui.Elements(repeater).All(e => AutomationProperties.GetSizeOfSet(e) == 501),
+            "every realized element reports a set size of 501");
+        Assert.IsTrue(Ui.Elements(repeater).Count > 0);
+    });
 }

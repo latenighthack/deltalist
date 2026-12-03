@@ -9,9 +9,13 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
 
-            <!-- Templates bind to DeltaSlot.Value (the row object the collection built from the leased item). -->
+            <!-- Templates bind to the DeltaSlot: Key is what the host can read today; Value is the row object the
+                 collection built from the leased item (its Title stays empty until TODO(demo_item_title)). -->
             <DataTemplate x:Key="ItemTemplate">
-                <TextBlock Text="{Binding Value.Title}" Margin="12,10" />
+                <StackPanel Orientation="Horizontal" Spacing="12" Margin="12,10">
+                    <TextBlock Text="{Binding Key}" />
+                    <TextBlock Text="{Binding Value.Title}" Opacity="0.7" />
+                </StackPanel>
             </DataTemplate>
 
             <DataTemplate x:Key="EmptyTemplate">

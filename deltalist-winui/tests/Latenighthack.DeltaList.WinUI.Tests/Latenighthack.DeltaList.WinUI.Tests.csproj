@@ -15,6 +15,11 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <!-- The shared Kotlin/Native library (module :demo-native: deltalist + the dltest_ scripted lists), copied beside the
+         test executable. Build it first: ./gradlew :demo-native:linkDeltalist_demoDebugSharedMingwX64
+         Override with -p:DemoNativeLibraryPath=C:\path\to\deltalist_demo.dll -->
+    <DemoNativeLibraryPath Condition="'$(DemoNativeLibraryPath)' == ''">$(MSBuildThisFileDirectory)../../../demo-native/build/bin/mingwX64/deltalist_demoDebugShared/deltalist_demo.dll</DemoNativeLibraryPath>
   </PropertyGroup>
 
   <ItemGroup>
@@ -28,5 +33,13 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Latenighthack.DeltaList.WinUI\Latenighthack.DeltaList.WinUI.csproj" />
   </ItemGroup>
+
+  <ItemGroup Condition="Exists('$(DemoNativeLibraryPath)')">
+    <None Include="$(DemoNativeLibraryPath)" Link="deltalist_demo.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="WarnMissingDemoNative" BeforeTargets="Build" Condition="!Exists('$(DemoNativeLibraryPath)')">
+    <Warning Text="DemoNativeLibraryPath ($(DemoNativeLibraryPath)) does not exist; deltalist_demo.dll will not be copied and every test fails at startup. Run :demo-native:linkDeltalist_demoDebugSharedMingwX64 first." />
+  </Target>
 
 </Project>

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -22,6 +24,62 @@ internal static class Ui
         };
         selector.Templates.Add(new KindTemplate { Kind = 0, Template = Template($"<TextBlock Height='{RowHeight}' Text='{{Binding Value}}' />") });
         return selector;
+    }
+
+    // ---- Pumping the dispatcher -------------------------------------------------------------------------------
+    // Native deltas reach the collections on a later turn of the UI thread's DispatcherQueue, never inside the call
+    // that caused them. Test bodies run ON the UI thread (RunAsync) and await these turns; nothing blocks the queue.
+
+    private static DispatcherQueue Queue => UnitTestApp.MainWindow!.DispatcherQueue;
+
+    /// <summary>Runs <paramref name="body"/> on the UI thread and completes with it (an exception fails the test).</summary>
+    public static Task RunAsync(Func<Task> body)
+    {
+        var tcs = new TaskCompletionSource();
+        if (!Queue.TryEnqueue(async () =>
+        {
+            try { await body(); tcs.SetResult(); }
+            catch (Exception e) { tcs.SetException(e); }
+        })) tcs.SetException(new InvalidOperationException("DispatcherQueue is shut down"));
+        return tcs.Task;
+    }
+
+    /// <summary>Completes on a later turn of the UI queue, after everything queued before it at that priority.</summary>
+    public static Task NextTurn(DispatcherQueuePriority priority = DispatcherQueuePriority.Normal)
+    {
+        var tcs = new TaskCompletionSource();
+        if (!Queue.TryEnqueue(priority, () => tcs.SetResult()))
+            tcs.SetException(new InvalidOperationException("DispatcherQueue is shut down"));
+        return tcs.Task;
+    }
+
+    /// <summary>Lets every delta already posted by native code (and what it posts in turn) run.</summary>
+    public static async Task PumpAsync()
+    {
+        await NextTurn();
+        await NextTurn();
+        await NextTurn(DispatcherQueuePriority.Low); // coalesced work (for example the repeater's size-of-set refresh)
+    }
+
+    /// <summary>Pumps, then lays <paramref name="control"/> out so the rows the new content needs are realized.</summary>
+    public static async Task SettleAsync(FrameworkElement control)
+    {
+        await PumpAsync();
+        control.UpdateLayout();
+        await PumpAsync(); // realizing rows can request more (RequestVisible), which arrives on a later turn
+        control.UpdateLayout();
+    }
+
+    /// <summary>Yields to the dispatcher until <paramref name="condition"/> holds; fails with <paramref name="what"/> on timeout.</summary>
+    public static async Task UntilAsync(Func<bool> condition, string what, int timeoutMs = 5000)
+    {
+        var clock = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (clock.ElapsedMilliseconds > timeoutMs)
+                throw new TimeoutException($"Timed out after {timeoutMs} ms waiting for: {what}");
+            await NextTurn(DispatcherQueuePriority.Low);
+        }
     }
 
     public static Grid Host => ((UnitTestAppWindow)UnitTestApp.MainWindow!).HostGrid;

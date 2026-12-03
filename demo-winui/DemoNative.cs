@@ -1,22 +1,22 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Text;
+using Latenighthack.DeltaList;
 
 namespace DeltaList.Demo;
 
 /// <summary>
 /// Every call into the demo's Kotlin/Native library (demo-native, header deltalist_demo.h) lives here and nowhere else.
-/// All export names and signatures below are assumptions: each is marked TODO(demo-native) until demo-native lands.
-/// Like every dl_ function, each is called on the UI thread after DeltaListWinUI.Initialize.
-/// Lists come back as owned dl_list* / dl_slist*; wrap them with NativeList.FromOwnedHandle /
-/// NativeSectionedList.FromOwnedHandle. Models are owned opaque pointers released with their *_release.
+/// The names and signatures mirror demo-native/include/deltalist_demo.h (int64_t is long). Like every dl_ function,
+/// each is called on the UI thread after DeltaListWinUI.Initialize. The demo uses ONE shared session: the flat and
+/// empty-row lists show the same items. Lists come back as owned dl_list* / dl_slist*; wrap them with
+/// NativeList.FromOwnedHandle / NativeSectionedList.FromOwnedHandle.
 /// </summary>
 internal static unsafe partial class DemoNative
 {
     /// <summary>The logical name, mapped to the configured DeltaListNativeLibrary like Core's own imports.</summary>
     private const string Lib = "deltalist";
 
-    // Row kinds the demo-native exports assign with forDesktop(kind = ...). TODO(demo-native): confirm.
+    // Row kinds (deltalist_demo.h): 0 for every row except the empty-state row (1).
     internal const int KindItem = 0;
     internal const int KindEmpty = 1;
 
@@ -40,152 +40,98 @@ internal static unsafe partial class DemoNative
         throw new DllNotFoundException($"Could not load the demo native library '{name}'.");
     }
 
-    // ---- Flat / empty-row lists (ListViewModel) -------------------------------------------------------------
+    // ---- Session and lists ----------------------------------------------------------------------------------
 
-    // TODO(demo-native): confirm export name. Creates a ListViewModel; returns an owned model pointer.
-    [LibraryImport(Lib, EntryPoint = "demo_flat_model_create")]
+    // Forgets the session; later calls start from fresh view models. Lists already handed out keep their old model.
+    [LibraryImport(Lib, EntryPoint = "demo_reset")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial nint FlatModelCreate();
+    internal static partial void Reset();
 
-    // TODO(demo-native): confirm export name. Releases the model.
-    [LibraryImport(Lib, EntryPoint = "demo_flat_model_release")]
+    // ListViewModel.items: key = the item id (string), kind 0.
+    [LibraryImport(Lib, EntryPoint = "demo_flat_list")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial void FlatModelRelease(nint model);
+    internal static partial nint FlatList();
 
-    // TODO(demo-native): confirm export name. Owned dl_list* of the model's items (kind KindItem), key = item id.
-    [LibraryImport(Lib, EntryPoint = "demo_flat_model_items")]
+    // itemsWithEmptyState: kind 0 items, or one kind 1 row (key "empty-row") after DemoFlatClear.
+    [LibraryImport(Lib, EntryPoint = "demo_empty_row_list")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial nint FlatModelItems(nint model);
+    internal static partial nint EmptyRowList();
 
-    // TODO(demo-native): confirm export name. Owned dl_list* of itemsWithEmptyState: KindItem rows, or one KindEmpty
-    // row (EmptyStateRow) while the model has no items.
-    [LibraryImport(Lib, EntryPoint = "demo_flat_model_items_with_empty_state")]
+    // paginatedNumbers: 2000 soft slots loaded on request; key = the number (int64), kind 0.
+    [LibraryImport(Lib, EntryPoint = "demo_paginated_list")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial nint FlatModelItemsWithEmptyState(nint model);
+    internal static partial nint PaginatedList();
 
-    // TODO(demo-native): confirm export name. ListViewModel.addItem().
-    [LibraryImport(Lib, EntryPoint = "demo_flat_model_add")]
+    // SectionedListViewModel.sections (dl_slist*): header kind 0, item kind 0.
+    [LibraryImport(Lib, EntryPoint = "demo_sectioned_list")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial void FlatModelAdd(nint model);
+    internal static partial nint SectionedList();
 
-    // TODO(demo-native): confirm export name. ListViewModel.batchAdd() (five items in one delta).
-    [LibraryImport(Lib, EntryPoint = "demo_flat_model_batch_add")]
+    // ---- Actions -----------------------------------------------------------------------------------------------
+
+    // Appends one item.
+    [LibraryImport(Lib, EntryPoint = "demo_flat_add")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial void FlatModelBatchAdd(nint model);
+    internal static partial void FlatAdd();
 
-    // TODO(demo-native): confirm export name. ListViewModel.removeItem(index).
-    [LibraryImport(Lib, EntryPoint = "demo_flat_model_remove")]
+    // Removes the item at index (ignored when out of range).
+    [LibraryImport(Lib, EntryPoint = "demo_flat_remove")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial void FlatModelRemove(nint model, int index);
+    internal static partial void FlatRemove(long index);
 
-    // TODO(demo-native): confirm export name. Moves the item at from to to (one delta).
-    [LibraryImport(Lib, EntryPoint = "demo_flat_model_move")]
+    [LibraryImport(Lib, EntryPoint = "demo_flat_insert_before")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial void FlatModelMove(nint model, int from, int to);
+    internal static partial void FlatInsertBefore(long index);
 
-    // TODO(demo-native): confirm export name. Shuffles the items (moves).
-    [LibraryImport(Lib, EntryPoint = "demo_flat_model_shuffle")]
+    [LibraryImport(Lib, EntryPoint = "demo_flat_insert_after")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial void FlatModelShuffle(nint model);
+    internal static partial void FlatInsertAfter(long index);
 
-    // TODO(demo-native): confirm export name. ListViewModel.clear().
-    [LibraryImport(Lib, EntryPoint = "demo_flat_model_clear")]
+    // Appends 5 items in one delta.
+    [LibraryImport(Lib, EntryPoint = "demo_flat_batch_add")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial void FlatModelClear(nint model);
+    internal static partial void FlatBatchAdd();
 
-    // ---- Paginated list (PaginatedListViewModel) ------------------------------------------------------------
-
-    // TODO(demo-native): confirm export name. Creates a PaginatedListViewModel; returns an owned model pointer.
-    [LibraryImport(Lib, EntryPoint = "demo_paginated_model_create")]
+    // Removes every item (the empty-row list shows its empty row).
+    [LibraryImport(Lib, EntryPoint = "demo_flat_clear")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial nint PaginatedModelCreate();
+    internal static partial void FlatClear();
 
-    // TODO(demo-native): confirm export name.
-    [LibraryImport(Lib, EntryPoint = "demo_paginated_model_release")]
+    // Adds/removes "hide multiples of divisor".
+    [LibraryImport(Lib, EntryPoint = "demo_paginated_toggle_divisor")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial void PaginatedModelRelease(nint model);
+    internal static partial void PaginatedToggleDivisor(long divisor);
 
-    // TODO(demo-native): confirm export name. Owned dl_list* of paginatedNumbers (2000 estimated, unloaded slots
-    // until requested), kind KindItem.
-    [LibraryImport(Lib, EntryPoint = "demo_paginated_model_numbers")]
+    [LibraryImport(Lib, EntryPoint = "demo_sectioned_add_section")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial nint PaginatedModelNumbers(nint model);
+    internal static partial void SectionedAddSection();
 
-    // TODO(demo-native): confirm export name. Reads the Int of a paginated row's item handle.
-    [LibraryImport(Lib, EntryPoint = "demo_number_value")]
+    [LibraryImport(Lib, EntryPoint = "demo_sectioned_remove_section")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial long NumberValue(nint item);
+    internal static partial void SectionedRemoveSection(long index);
 
-    // ---- Sectioned list (SectionedListViewModel) ------------------------------------------------------------
-
-    // TODO(demo-native): confirm export name. Creates a SectionedListViewModel; returns an owned model pointer.
-    [LibraryImport(Lib, EntryPoint = "demo_sectioned_model_create")]
+    [LibraryImport(Lib, EntryPoint = "demo_sectioned_add_item")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial nint SectionedModelCreate();
+    internal static partial void SectionedAddItem(long section);
 
-    // TODO(demo-native): confirm export name.
-    [LibraryImport(Lib, EntryPoint = "demo_sectioned_model_release")]
+    [LibraryImport(Lib, EntryPoint = "demo_sectioned_remove_item")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial void SectionedModelRelease(nint model);
+    internal static partial void SectionedRemoveItem(long section, long index);
 
-    // TODO(demo-native): confirm export name. Owned dl_slist* of sections: header kind KindItem (SectionHeader),
-    // item kind KindItem (Item).
-    [LibraryImport(Lib, EntryPoint = "demo_sectioned_model_sections")]
+    [LibraryImport(Lib, EntryPoint = "demo_sectioned_move_section")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial nint SectionedModelSections(nint model);
+    internal static partial void SectionedMoveSection(long from, long to);
 
-    // TODO(demo-native): confirm export name. SectionedListViewModel.addSection().
-    [LibraryImport(Lib, EntryPoint = "demo_sectioned_model_add_section")]
+    // Reloads with no sections.
+    [LibraryImport(Lib, EntryPoint = "demo_sectioned_clear")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial void SectionedModelAddSection(nint model);
+    internal static partial void SectionedClear();
 
-    // TODO(demo-native): confirm export name. SectionedListViewModel.removeSection(index).
-    [LibraryImport(Lib, EntryPoint = "demo_sectioned_model_remove_section")]
-    [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial void SectionedModelRemoveSection(nint model, int index);
+    // ---- Reading items ----------------------------------------------------------------------------------------
 
-    // TODO(demo-native): confirm export name. SectionedListViewModel.addItemToSection(sectionIndex).
-    [LibraryImport(Lib, EntryPoint = "demo_sectioned_model_add_item")]
-    [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial void SectionedModelAddItem(nint model, int section);
-
-    // TODO(demo-native): confirm export name. SectionedListViewModel.moveSection(from, to).
-    [LibraryImport(Lib, EntryPoint = "demo_sectioned_model_move_section")]
-    [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial void SectionedModelMoveSection(nint model, int from, int to);
-
-    // ---- Reading items (dl_handle*, borrowed from a lease) -------------------------------------------------
-
-    // TODO(demo-native): confirm export name. Copies the UTF-8 title of an Item handle into buf (capacity cap bytes,
-    // no terminator) and returns the full byte length; callers retry with a larger buffer when it exceeds cap.
-    [LibraryImport(Lib, EntryPoint = "demo_item_title")]
-    [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    private static partial int ItemTitleRaw(nint item, byte* buf, int cap);
-
-    // TODO(demo-native): confirm export name. Same contract as demo_item_title, for a SectionHeader handle.
-    [LibraryImport(Lib, EntryPoint = "demo_header_title")]
-    [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    private static partial int HeaderTitleRaw(nint header, byte* buf, int cap);
-
-    // TODO(demo-native): confirm export name. SectionHeader.color as 0xAARRGGBB.
-    [LibraryImport(Lib, EntryPoint = "demo_header_color")]
-    [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    internal static partial long HeaderColor(nint header);
-
-    internal static string ItemTitle(nint item) => ReadString(item, &ItemTitleRaw);
-
-    internal static string HeaderTitle(nint header) => ReadString(header, &HeaderTitleRaw);
-
-    private static string ReadString(nint handle, delegate*<nint, byte*, int, int> read)
-    {
-        var cap = 128;
-        while (true)
-        {
-            var buf = new byte[cap];
-            int length;
-            fixed (byte* p = buf) length = read(handle, p, cap);
-            if (length <= cap) return Encoding.UTF8.GetString(buf, 0, Math.Max(length, 0));
-            cap = length;
-        }
-    }
+    // TODO(demo_item_title): deltalist_demo.h has no item readback yet (demo_item_title / demo_header_title are blocked
+    // on a public deltalist-native API that reads a lease's dl_handle*). Until then a host can read keys and kinds only,
+    // so rows display DeltaSlot.Key. When the exports land, import them here and return the title; this is the single
+    // place the title code path hangs off (DemoModels.cs calls only this method, with the leased item).
+    internal static string? TitleOf(NativeItem item) => null;
 }

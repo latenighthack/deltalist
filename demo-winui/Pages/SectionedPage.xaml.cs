@@ -24,6 +24,13 @@ public sealed partial class SectionedPage : Page
         if (Model.Sections.Count > 0) Model.AddItem(0);
     }
 
+    private void OnRemoveItem(object sender, RoutedEventArgs e)
+    {
+        if (Model.Sections.Count > 0 && Model.Sections[0].Count > 0) Model.RemoveItem(0, 0);
+    }
+
+    private void OnClear(object sender, RoutedEventArgs e) => Model.Clear();
+
     private void OnMoveSection(object sender, RoutedEventArgs e)
     {
         if (Model.Sections.Count > 1) Model.MoveSection(0, Model.Sections.Count - 1);

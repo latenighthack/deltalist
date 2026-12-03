@@ -14,17 +14,29 @@ public sealed partial class FlatPage : Page
 
     private void OnAdd(object sender, RoutedEventArgs e) => Model.Add();
 
-    private void OnRemove(object sender, RoutedEventArgs e)
+    private void OnBatchAdd(object sender, RoutedEventArgs e) => Model.BatchAdd();
+
+    private void OnRemoveFirst(object sender, RoutedEventArgs e)
     {
         if (Model.Items.Count > 0) Model.Remove(0);
     }
 
-    private void OnMove(object sender, RoutedEventArgs e)
+    private void OnRemoveLast(object sender, RoutedEventArgs e)
     {
-        if (Model.Items.Count > 1) Model.Move(0, Model.Items.Count - 1);
+        if (Model.Items.Count > 0) Model.Remove(Model.Items.Count - 1);
     }
 
-    private void OnShuffle(object sender, RoutedEventArgs e) => Model.Shuffle();
+    private void OnInsertBefore(object sender, RoutedEventArgs e)
+    {
+        if (Model.Items.Count > 0) Model.InsertBefore(0);
+    }
+
+    private void OnInsertAfter(object sender, RoutedEventArgs e)
+    {
+        if (Model.Items.Count > 0) Model.InsertAfter(Model.Items.Count - 1);
+    }
+
+    private void OnClear(object sender, RoutedEventArgs e) => Model.Clear();
 
     private void OnViewToggled(object sender, RoutedEventArgs e)
     {

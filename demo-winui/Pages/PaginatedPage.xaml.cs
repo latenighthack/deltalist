@@ -12,5 +12,9 @@ public sealed partial class PaginatedPage : Page
         InitializeComponent();
     }
 
+    private void OnToggle2(object sender, RoutedEventArgs e) => Model.ToggleDivisor(2);
+    private void OnToggle3(object sender, RoutedEventArgs e) => Model.ToggleDivisor(3);
+    private void OnToggle5(object sender, RoutedEventArgs e) => Model.ToggleDivisor(5);
+
     private void OnUnloaded(object sender, RoutedEventArgs e) => Model.Dispose();
 }

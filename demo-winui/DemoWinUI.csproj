@@ -21,12 +21,12 @@
     <IsPackable>false</IsPackable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
-    <!-- The app's own Kotlin/Native shared library (deltalist + demo-core + demo exports in one binary). -->
-    <!-- TODO(demo-native): confirm the library file name once demo-native is built. -->
+    <!-- The app's own Kotlin/Native shared library (deltalist + demo-core + the demo exports in one binary, module
+         :demo-native). Build it on Windows first: ./gradlew :demo-native:linkDeltalist_demoDebugSharedMingwX64.
+         Override DemoNativeLibraryPath (-p:DemoNativeLibraryPath=C:\path\to\deltalist_demo.dll) for a release build. -->
     <DemoNativeLibraryName>deltalist_demo.dll</DemoNativeLibraryName>
     <DeltaListNativeLibrary>$(DemoNativeLibraryName)</DeltaListNativeLibrary>
-    <!-- TODO(demo-native): CI sets this to the built mingwX64 shared library, for example -p:DemoNativeLibraryPath=C:\path\to\deltalist_demo.dll -->
-    <DemoNativeLibraryPath Condition="'$(DemoNativeLibraryPath)' == ''"></DemoNativeLibraryPath>
+    <DemoNativeLibraryPath Condition="'$(DemoNativeLibraryPath)' == ''">$(MSBuildThisFileDirectory)../demo-native/build/bin/mingwX64/deltalist_demoDebugShared/deltalist_demo.dll</DemoNativeLibraryPath>
   </PropertyGroup>
 
   <ItemGroup>

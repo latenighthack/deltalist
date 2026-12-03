@@ -9,9 +9,12 @@
     <Grid RowDefinitions="Auto,*" Padding="16" RowSpacing="12">
         <StackPanel Orientation="Horizontal" Spacing="8">
             <Button Content="Add" Click="OnAdd" />
-            <Button Content="Remove first" Click="OnRemove" />
-            <Button Content="Move first to last" Click="OnMove" />
-            <Button Content="Shuffle" Click="OnShuffle" />
+            <Button Content="Add 5" Click="OnBatchAdd" />
+            <Button Content="Remove first" Click="OnRemoveFirst" />
+            <Button Content="Remove last" Click="OnRemoveLast" />
+            <Button Content="Insert before first" Click="OnInsertBefore" />
+            <Button Content="Insert after last" Click="OnInsertAfter" />
+            <Button Content="Clear" Click="OnClear" />
             <ToggleSwitch x:Name="RepeaterToggle" OnContent="ItemsRepeater" OffContent="ListView"
                           Toggled="OnViewToggled" />
         </StackPanel>
