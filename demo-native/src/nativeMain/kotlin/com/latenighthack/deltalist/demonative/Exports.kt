@@ -2,6 +2,7 @@
 
 package com.latenighthack.deltalist.demonative
 
+import com.latenighthack.deltalist.Delta
 import com.latenighthack.deltalist.nativeabi.forDesktop
 import com.latenighthack.deltalist.nativeabi.toHandle
 import com.latenighthack.deltalist.operators.ifEmpty
@@ -27,6 +28,7 @@ import kotlinx.cinterop.set
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.toLong
 import kotlinx.cinterop.value
+import kotlinx.coroutines.flow.map
 import kotlin.experimental.ExperimentalNativeApi
 
 /* The C exports declared in include/deltalist_demo.h. Every function is called on the UI thread after dl_runtime_init. */
@@ -205,6 +207,7 @@ public fun dltest_failing_new(message: CPointer<ByteVar>?, out: CPointer<COpaque
 public fun dltest_empty_row_new(out: CPointer<COpaquePointerVar>?): COpaquePointer? = guarded("dltest_empty_row_new", null) {
     val ctl = FlatCtl(emptyList())
     val rows = ctl.flow.lazyMap<TItem, Any> { it }.ifEmpty { ScriptedEmptyRow }
+        .map { Delta(ctl.counting(it.items), it.change) }
     out.give(
         rows.forDesktop(
             kind = { if (it === ScriptedEmptyRow) 1 else 0 },
@@ -279,6 +282,15 @@ public fun dltest_soft_load_requested(ctl: COpaquePointer?): Long =
 
 @CName("dltest_live_leases")
 public fun dltest_live_leases(): Long = LeaseCount.outstanding
+
+@CName("dltest_ctl_live_leases")
+public fun dltest_ctl_live_leases(ctl: COpaquePointer?): Long = guarded("dltest_ctl_live_leases", -1L) {
+    when (val c = controller<Any>(ctl)) {
+        is FlatCtl -> c.liveLeases
+        is SectionedCtl -> c.liveLeases
+        else -> -1L
+    }
+}
 
 // ---- Scripted sectioned lists ----------------------------------------------------------------------------------
 

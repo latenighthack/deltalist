@@ -44,7 +44,20 @@ static void on_begin(void* c) { (void)c; add("begin", 0, 0, 0); }
 static void on_reload(void* c, int64_t n) { (void)c; add("reload(%lld)", n, 0, 1); }
 static void on_insert(void* c, int64_t i, int64_t n) { (void)c; add("insert(%lld,%lld)", i, n, 2); }
 static void on_remove(void* c, int64_t i, int64_t n) { (void)c; add("remove(%lld,%lld)", i, n, 2); }
-static void on_move(void* c, int64_t f, int64_t t) { (void)c; add("move(%lld,%lld)", f, t, 2); }
+/* The host's own copy of a list's keys, moved only by the move callbacks: it ends up equal to the view's keys only if
+ * the published moves describe the new snapshot. */
+static int64_t mirror[16];
+static void move_one(int64_t* a, int64_t from, int64_t to) {
+    int64_t v = a[from];
+    if (from < to) memmove(a + from, a + from + 1, (size_t)(to - from) * sizeof *a);
+    else memmove(a + to + 1, a + to, (size_t)(from - to) * sizeof *a);
+    a[to] = v;
+}
+static void on_move(void* c, int64_t f, int64_t t) {
+    (void)c;
+    add("move(%lld,%lld)", f, t, 2);
+    if (f >= 0 && f < 16 && t >= 0 && t < 16) move_one(mirror, f, t);
+}
 static void on_update(void* c, int64_t i, int64_t n) { (void)c; add("update(%lld,%lld)", i, n, 2); }
 static void on_end(void* c) { (void)c; add("end", 0, 0, 0); }
 static char failed_message[256];
@@ -64,6 +77,7 @@ static void s_mov(void* c, int64_t f, int64_t t) { (void)c; add("section_moved(%
 static void s_upd(void* c, int64_t i) { (void)c; add("section_updated(%lld)", i, 0, 1); }
 static void s_items(void* c, int64_t s, int32_t op, int64_t a, int64_t b) {
     (void)c;
+    if (op == DL_ITEMS_MOVE && a >= 0 && a < 16 && b >= 0 && b < 16) move_one(mirror, a, b);
     char tmp[96];
     snprintf(tmp, sizeof tmp, "items(%lld,%d,%lld,%lld)", (long long)s, op, (long long)a, (long long)b);
     if (log[0]) strcat(log, " ");
@@ -79,6 +93,39 @@ static int64_t key_int(dl_view* v, int64_t i) {
     int64_t r = k.kind == DL_INT ? k.i : -999999;
     dl_value_free(&k);
     return r;
+}
+/* Moves the block in the view's list and checks both the view's keys and the mirror against `expected`. */
+static void check_move_range(dltest_ctl* ctl, dl_view* v, int64_t from, int64_t count, int64_t to,
+                             const int64_t* expected, const char* expected_log, int line) {
+    int64_t n = dl_view_count(v);
+    for (int64_t i = 0; i < n; i++) mirror[i] = key_int(v, i);
+    log[0] = 0;
+    int32_t result = dltest_flat_move_range(ctl, from, count, to);
+    pump();
+    int ok = result == 0 && strcmp(log, expected_log) == 0 && dl_view_count(v) == n;
+    for (int64_t i = 0; ok && i < n; i++) ok = key_int(v, i) == expected[i] && mirror[i] == expected[i];
+    if (!ok) { fprintf(stderr, "smoke: FAILED move_range (line %d): log \"%s\"\n", line, log); failures++; }
+    log[0] = 0;
+}
+static int64_t item_id(dl_sview* v, int64_t section, int64_t i) {
+    dl_value k;
+    dl_sview_item_key(v, section, i, &k);
+    int64_t r = k.kind == DL_INT ? k.i : -999999;
+    dl_value_free(&k);
+    return r;
+}
+/* The same for a section's items; keys are positional ids, so `order[i]` is the old position of the item now at i. */
+static void check_items_move(dltest_ctl* ctl, dl_sview* v, int64_t from, int64_t count, int64_t to,
+                             const int* order, int line) {
+    int64_t n = dl_sview_item_count(v, 0), before[16];
+    for (int64_t i = 0; i < n; i++) before[i] = mirror[i] = item_id(v, 0, i);
+    log[0] = 0;
+    int32_t result = dltest_section_items_move(ctl, 0, from, count, to);
+    pump();
+    int ok = result == 0 && strncmp(log, "begin items(0,2,", 16) == 0 && dl_sview_item_count(v, 0) == n;
+    for (int64_t i = 0; ok && i < n; i++) ok = item_id(v, 0, i) == before[order[i]] && mirror[i] == before[order[i]];
+    if (!ok) { fprintf(stderr, "smoke: FAILED items_move (line %d): log \"%s\"\n", line, log); failures++; }
+    log[0] = 0;
 }
 static int key_is(dl_view* v, int64_t i, const char* s) {
     dl_value k;
@@ -118,7 +165,7 @@ int main(void) {
     CHECK_LOG("begin update(0,1) end");
     CHECK(dltest_flat_move_range(ctl, 0, 2, 2) == 0); /* [15 16 20 30] -> [20 30 15 16] */
     pump();
-    CHECK_LOG("begin move(0,2) move(1,3) end");
+    CHECK_LOG("begin move(0,3) move(0,3) end");
     CHECK(key_int(view, 0) == 20 && key_int(view, 2) == 15 && key_int(view, 3) == 16);
     int64_t replaced[] = { 20, 30, 99 };
     CHECK(dltest_flat_set(ctl, replaced, 3) == 0);
@@ -138,6 +185,32 @@ int main(void) {
     dl_view_release(view);
     dl_list_release(list);
     dltest_ctl_release(ctl);
+
+    /* ---- ranged moves, per-controller leases ---- */
+    int64_t six[] = { 1, 2, 3, 4, 5, 6 };
+    ctl = dltest_flat_new(six, 6, &list);
+    view = dl_list_collect(list, &callbacks, NULL);
+    pump();
+    CHECK_LOG("begin reload(6) end");
+    int64_t forward[] = { 4, 5, 1, 2, 3, 6 };
+    check_move_range(ctl, view, 0, 3, 2, forward, "begin move(0,4) move(0,4) move(0,4) end", __LINE__);
+    check_move_range(ctl, view, 2, 3, 0, six, "begin move(2,0) move(3,1) move(4,2) end", __LINE__);
+    int64_t to_end[] = { 1, 4, 5, 6, 2, 3 };
+    check_move_range(ctl, view, 1, 2, 4, to_end, "begin move(1,5) move(1,5) end", __LINE__);
+    CHECK(dltest_flat_move_range(ctl, 0, 3, 4) == -1);
+
+    int64_t other_keys[] = { 1 };
+    dl_list* other = NULL;
+    dltest_ctl* other_ctl = dltest_flat_new(other_keys, 1, &other);
+    lease = dl_view_acquire(view, 0);
+    dl_lease* second = dl_view_acquire(view, 0);
+    CHECK(dltest_ctl_live_leases(ctl) == 2 && dltest_ctl_live_leases(other_ctl) == 0 && dltest_live_leases() == 2);
+    dl_lease_release(lease);
+    dl_lease_release(second);
+    CHECK(dltest_ctl_live_leases(ctl) == 0 && dltest_live_leases() == 0);
+    CHECK(dltest_ctl_live_leases(NULL) == -1);
+    dl_list_release(other); dltest_ctl_release(other_ctl);
+    dl_view_release(view); dl_list_release(list); dltest_ctl_release(ctl);
 
     /* ---- string keys ---- */
     const char* skeys[] = { "a", "b" };
@@ -171,10 +244,21 @@ int main(void) {
     pump();
     CHECK_LOG("begin reload(1) end");
     CHECK(dl_view_kind(view, 0) == 1);
+    lease = dl_view_acquire(view, 0); /* the empty row itself */
+    CHECK(lease != NULL && dltest_ctl_live_leases(ctl) == 1 && dltest_live_leases() == 1);
+    dl_lease_release(lease);
+    CHECK(dltest_ctl_live_leases(ctl) == 0 && dltest_live_leases() == 0);
     CHECK(dltest_flat_insert(ctl, 0, keys, 2) == 0);
     pump();
     CHECK_LOG("begin reload(2) end");
     CHECK(dl_view_kind(view, 0) == 0 && key_int(view, 0) == 10);
+    lease = dl_view_acquire(view, 0);
+    second = dl_view_acquire(view, 1);
+    CHECK(dltest_ctl_live_leases(ctl) == 2 && dltest_live_leases() == 2);
+    dl_lease_release(lease);
+    CHECK(dltest_ctl_live_leases(ctl) == 1);
+    dl_lease_release(second);
+    CHECK(dltest_ctl_live_leases(ctl) == 0 && dltest_live_leases() == 0);
     CHECK(dltest_flat_remove(ctl, 0, 2) == 0);
     pump();
     CHECK_LOG("begin reload(1) end");
@@ -231,6 +315,18 @@ int main(void) {
     CHECK(dltest_section_items_remove(ctl, 0, 3, 1) == 0);
     CHECK(dltest_section_items_move(ctl, 0, 0, 2, 1) == 0);
     pump();
+    int64_t extra[] = { 8, 9, 10 };
+    CHECK(dltest_section_items_insert(ctl, 0, 0, extra, 3) == 0);
+    pump();
+    CHECK(dl_sview_item_count(sview, 0) == 6);
+    const int items_forward[] = { 3, 4, 0, 1, 2, 5 };
+    check_items_move(ctl, sview, 0, 3, 2, items_forward, __LINE__);
+    const int items_backward[] = { 2, 3, 4, 0, 1, 5 };
+    check_items_move(ctl, sview, 2, 3, 0, items_backward, __LINE__);
+    dl_lease* item = dl_sview_acquire_item(sview, 0, 0);
+    CHECK(item != NULL && dltest_ctl_live_leases(ctl) == 1 && dltest_live_leases() == 1);
+    dl_lease_release(item);
+    CHECK(dltest_ctl_live_leases(ctl) == 0 && dltest_live_leases() == 0);
     log[0] = 0;
     CHECK(dltest_sections_move(ctl, 0, 1) == 0);
     pump();

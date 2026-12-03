@@ -17,7 +17,7 @@
  *    item is a different value with the same key.
  *  - Keys cross as DL_INT (int64 keys) or DL_STRING (string keys). Kind is 0 for every row except the empty-state row (1).
  *  - Section keys and item keys of a sectioned list are SectionedStableIds ids (see dl_sview_section_key), not the
- *    int64 keys given to the dltest_ functions; those only name sections/items to the scripting functions.
+ *    int64 keys given to the dltest_ functions.
  */
 #ifndef DELTALIST_DEMO_H
 #define DELTALIST_DEMO_H
@@ -118,13 +118,19 @@ int32_t dltest_soft_load(dltest_ctl* ctl, int64_t index, int64_t count);
 /* Loads every requested slot that is still unloaded, as one delta, and clears the requests. Returns how many slots, -1 for a bad ctl. */
 int64_t dltest_soft_load_requested(dltest_ctl* ctl);
 
-/* Item leases of scripted lists (flat and sectioned items) that were acquired and not yet released. Section headers are
- * plain values with no lease accounting, so header leases are not counted. */
+/* Item leases of scripted lists (flat, soft, empty-row including the empty row itself, and sectioned items) that were
+ * acquired and not yet released. Section headers are plain values with no lease accounting, so header leases are not
+ * counted. */
 int64_t dltest_live_leases(void);
+/* The same count for the list of one controller (flat or sectioned); -1 for a bad ctl. */
+int64_t dltest_ctl_live_leases(dltest_ctl* ctl);
 
 /* ------------------------------------------------------------------------------------------------
- * Scripted sectioned lists. Section keys name sections to the scripting functions (unique); items are int64 keys.
- * Indexes are positions in the list of sections / the section's items right now.
+ * Scripted sectioned lists. dltest_sections_insert and dltest_sections_insert_paged take the new section's key
+ * (`section_key`, unique among the current sections). Every other function that takes a section (dltest_sections_move,
+ * dltest_section_header_update, dltest_section_items_insert/remove/move/update, dltest_sectioned_load) takes its
+ * POSITION, checked against the current sections. Items are int64 keys. Indexes are positions in the list of sections /
+ * the section's items right now.
  * ---------------------------------------------------------------------------------------------- */
 
 /* An empty sectioned list. */

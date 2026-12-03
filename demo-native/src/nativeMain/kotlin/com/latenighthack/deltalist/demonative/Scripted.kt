@@ -12,7 +12,12 @@ import com.latenighthack.deltalist.SectionMutation
 import com.latenighthack.deltalist.SectionedChange
 import com.latenighthack.deltalist.SectionedDelta
 import com.latenighthack.deltalist.SectionedDeltaList
+import com.latenighthack.deltalist.SoftList
 import com.latenighthack.deltalist.SoftValue
+import com.latenighthack.deltalist.acquireItemOrGet
+import com.latenighthack.deltalist.acquireOrGet
+import com.latenighthack.deltalist.releaseAllIfLazy
+import com.latenighthack.deltalist.releaseIfLazy
 import com.latenighthack.deltalist.nativeabi.DesktopDispatchers
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Runnable
@@ -51,14 +56,41 @@ internal data object ScriptedEmptyRow
 
 internal class ScriptedFailure(message: String) : RuntimeException(message)
 
-/** Outstanding item leases across every scripted list (flat and sectioned items; headers are plain values). */
+/** Outstanding item leases across every scripted list (flat, empty-row and sectioned items; headers are plain values). */
 internal object LeaseCount {
     var outstanding = 0L
 }
 
-/** Pins shared by all snapshots of one source, so every lease is counted until it is released. */
+/** Pins shared by all snapshots of one list, so every lease is counted until it is released. */
 internal class PinBook {
-    val pins = HashMap<Int, Int>()
+    private val pins = HashMap<Int, Int>()
+
+    /** Outstanding leases of this list; every change is mirrored into [LeaseCount]. */
+    var outstanding = 0L
+        private set
+
+    private fun count(delta: Long) {
+        outstanding += delta
+        LeaseCount.outstanding += delta
+    }
+
+    fun pin(index: Int) {
+        pins[index] = (pins[index] ?: 0) + 1
+        count(1)
+    }
+
+    fun unpin(index: Int) {
+        val n = pins[index] ?: return
+        if (n == 1) pins.remove(index) else pins[index] = n - 1
+        count(-1)
+    }
+
+    fun clear() {
+        count(-pins.values.sum().toLong())
+        pins.clear()
+    }
+
+    fun isPinned(index: Int) = index in pins
 }
 
 /** A snapshot. Unloaded positions are `NotLoaded` whose request is reported to [sink]. */
@@ -77,28 +109,76 @@ internal class ScriptList(
 
     override fun acquire(index: Int): SoftValue<TItem> {
         val value = softGet(index) ?: SoftValue.NotLoaded()
-        if (value is SoftValue.Present) {
-            book.pins[index] = (book.pins[index] ?: 0) + 1
-            LeaseCount.outstanding++
-        }
+        if (value is SoftValue.Present) book.pin(index)
         return value
     }
 
     override fun acquireItem(index: Int): ItemLease<TItem>? =
         (acquire(index) as? SoftValue.Present)?.let { ItemLease(it.value) { release(index) } }
 
+    override fun release(index: Int) = book.unpin(index)
+
+    override fun releaseAll() = book.clear()
+
+    override fun isAcquired(index: Int) = book.isPinned(index)
+}
+
+/**
+ * Counts the leases taken on [rows], whatever they are: used above operators (lazyMap -> ifEmpty) whose snapshots do not
+ * lease from the [ScriptList] below them, and whose placeholder is a plain list.
+ */
+internal class CountingList<T>(
+    private val rows: SoftList<T>,
+    private val book: PinBook,
+) : AbstractSoftList<T>(), LeasedLazyList<T> {
+    override val size: Int get() = rows.size
+
+    override fun softGet(index: Int): SoftValue<T>? = rows.softGet(index)
+
+    override fun acquire(index: Int): SoftValue<T> {
+        val value = rows.acquireOrGet(index)
+        if (value is SoftValue.Present) book.pin(index)
+        return value
+    }
+
+    override fun acquireItem(index: Int): ItemLease<T>? {
+        val lease = rows.acquireItemOrGet(index) ?: return null
+        book.pin(index)
+        return ItemLease(lease.item) {
+            book.unpin(index)
+            lease.release()
+        }
+    }
+
     override fun release(index: Int) {
-        val n = book.pins[index] ?: return
-        if (n == 1) book.pins.remove(index) else book.pins[index] = n - 1
-        LeaseCount.outstanding--
+        rows.releaseIfLazy(index)
+        book.unpin(index)
     }
 
     override fun releaseAll() {
-        LeaseCount.outstanding -= book.pins.values.sum()
-        book.pins.clear()
+        rows.releaseAllIfLazy()
+        book.clear()
     }
 
-    override fun isAcquired(index: Int) = index in book.pins
+    override fun isAcquired(index: Int) = book.isPinned(index)
+}
+
+/**
+ * The mutations that make [applyChange][com.latenighthack.deltalist.applyChange] move the block of [count] items at
+ * [from] so that it starts at [to] in the list without the block.
+ *
+ * A `Move(from, to, count)` is `count` single moves, the k-th from `from + k` to `to + k`. Backwards (`to < from`) that is
+ * the block move. Forwards it is not: each step must take the block's current first item, still at `from`, and put it at
+ * the block's final last position, `to + count - 1`, where it lands behind the items moved before it.
+ */
+private fun blockMove(from: Int, count: Int, to: Int): List<Mutation> =
+    if (to < from) listOf(Mutation.Move(from, to, count))
+    else List(count) { Mutation.Move(from, to + count - 1, 1) }
+
+/** [list] with the block moved as [blockMove] describes. */
+private fun <T> movedBlock(list: List<T>, from: Int, count: Int, to: Int): List<T> {
+    val rest = list.take(from) + list.drop(from + count)
+    return rest.take(to) + list.subList(from, from + count) + rest.drop(to)
 }
 
 private class Failure(val message: String)
@@ -112,10 +192,14 @@ internal class FlatCtl(initial: List<Slot>, private val failMessage: String = "d
     var slots: List<Slot> = initial
         private set
     private val book = PinBook()
+    val liveLeases: Long get() = book.outstanding
     val requests = ArrayList<Int>()
     private val events = MutableSharedFlow<Any>(extraBufferCapacity = 100_000)
 
     private fun snapshot() = ScriptList(slots, book) { requests.add(it) }
+
+    /** Counts the leases of [derived] (a snapshot of a list built from [flow]) as this controller's. */
+    fun <T> counting(derived: SoftList<T>): SoftList<T> = CountingList(derived, book)
 
     val flow: DeltaList<TItem> = flow {
         emit(Delta(snapshot(), Change.Reload))
@@ -151,10 +235,8 @@ internal class FlatCtl(initial: List<Slot>, private val failMessage: String = "d
     /** Moves [count] items at [from] so the first of them ends at [to] (an index in the list after removing them). */
     fun move(from: Int, count: Int, to: Int): Int {
         if (from < 0 || count <= 0 || from + count > slots.size) return INVALID
-        val rest = slots.take(from) + slots.drop(from + count)
-        if (to !in 0..rest.size || to == from) return INVALID
-        val moved = slots.subList(from, from + count)
-        return publish(rest.take(to) + moved + rest.drop(to), Change.Mutations(Mutation.Move(from, to, count)))
+        if (to !in 0..slots.size - count || to == from) return INVALID
+        return publish(movedBlock(slots, from, count, to), Change.Mutations(blockMove(from, count, to)))
     }
 
     fun update(index: Int): Int {
@@ -226,6 +308,7 @@ internal class SectionedCtl(private val failMessage: String = "dltest: scripted 
     var secs: List<Sec> = emptyList()
         private set
     private val book = PinBook()
+    val liveLeases: Long get() = book.outstanding
     /** (section key, item index) of every request, in order. */
     val requests = ArrayList<Pair<Long, Int>>()
     private val events = MutableSharedFlow<Any>(extraBufferCapacity = 100_000)
@@ -281,9 +364,11 @@ internal class SectionedCtl(private val failMessage: String = "dltest: scripted 
         return publish(m, SectionedChange.Sections(SectionMutation.Update(section)))
     }
 
-    private fun withSlots(section: Int, slots: List<Slot>, op: Mutation): Int {
+    private fun withSlots(section: Int, slots: List<Slot>, op: Mutation): Int = withSlots(section, slots, listOf(op))
+
+    private fun withSlots(section: Int, slots: List<Slot>, ops: List<Mutation>): Int {
         val m = secs.toMutableList().also { it[section] = Sec(secs[section].header, slots) }
-        return publish(m, SectionedChange.Items(section, op))
+        return publish(m, SectionedChange.Items(section, ops))
     }
 
     fun insertItems(section: Int, index: Int, keys: List<Any>): Int {
@@ -304,9 +389,8 @@ internal class SectionedCtl(private val failMessage: String = "dltest: scripted 
         if (section !in secs.indices) return INVALID
         val slots = secs[section].slots
         if (from < 0 || count <= 0 || from + count > slots.size) return INVALID
-        val rest = slots.take(from) + slots.drop(from + count)
-        if (to !in 0..rest.size || to == from) return INVALID
-        return withSlots(section, rest.take(to) + slots.subList(from, from + count) + rest.drop(to), Mutation.Move(from, to, count))
+        if (to !in 0..slots.size - count || to == from) return INVALID
+        return withSlots(section, movedBlock(slots, from, count, to), blockMove(from, count, to))
     }
 
     fun updateItem(section: Int, index: Int): Int {
