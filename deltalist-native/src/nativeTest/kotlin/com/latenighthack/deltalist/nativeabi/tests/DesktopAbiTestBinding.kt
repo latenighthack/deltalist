@@ -31,6 +31,9 @@ import com.latenighthack.deltalist.nativeabi.dl_sview_item_count
 import com.latenighthack.deltalist.nativeabi.dl_sview_item_slot
 import com.latenighthack.deltalist.nativeabi.dl_sview_item_kind
 import com.latenighthack.deltalist.nativeabi.dl_sview_item_key_into
+import com.latenighthack.deltalist.nativeabi.dl_sview_acquire_header
+import com.latenighthack.deltalist.nativeabi.dl_sview_acquire_item
+import com.latenighthack.deltalist.nativeabi.dl_sview_request_item
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -80,5 +83,8 @@ internal object DesktopAbiTestBinding {
         bind("dl_sview_item_slot", staticCFunction(::dl_sview_item_slot))
         bind("dl_sview_item_kind", staticCFunction(::dl_sview_item_kind))
         bind("dl_sview_item_key_into", staticCFunction(::dl_sview_item_key_into))
+        bind("dl_sview_acquire_header", staticCFunction(::dl_sview_acquire_header))
+        bind("dl_sview_acquire_item", staticCFunction(::dl_sview_acquire_item))
+        bind("dl_sview_request_item", staticCFunction(::dl_sview_request_item))
     }
 }

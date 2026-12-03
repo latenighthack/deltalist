@@ -43,6 +43,9 @@ static int64_t (*s_dl_sview_item_count)(dl_sview*, int64_t);
 static dl_slot (*s_dl_sview_item_slot)(dl_sview*, int64_t, int64_t);
 static int32_t (*s_dl_sview_item_kind)(dl_sview*, int64_t, int64_t);
 static void (*s_dl_sview_item_key_into)(dl_sview*, int64_t, int64_t, dl_value*);
+static dl_lease* (*s_dl_sview_acquire_header)(dl_sview*, int64_t);
+static dl_lease* (*s_dl_sview_acquire_item)(dl_sview*, int64_t, int64_t);
+static void (*s_dl_sview_request_item)(dl_sview*, int64_t, int64_t);
 
 void dl_runtime_init(dl_post_fn post, void* reserved) { s_dl_runtime_init(post, reserved); }
 void dl_value_free(dl_value* v) { s_dl_value_free(v); }
@@ -74,6 +77,9 @@ int64_t dl_sview_item_count(dl_sview* v, int64_t s) { return s_dl_sview_item_cou
 dl_slot dl_sview_item_slot(dl_sview* v, int64_t s, int64_t i) { return s_dl_sview_item_slot(v, s, i); }
 int32_t dl_sview_item_kind(dl_sview* v, int64_t s, int64_t i) { return s_dl_sview_item_kind(v, s, i); }
 void dl_sview_item_key_into(dl_sview* v, int64_t s, int64_t i, dl_value* out) { s_dl_sview_item_key_into(v, s, i, out); }
+dl_lease* dl_sview_acquire_header(dl_sview* v, int64_t s) { return s_dl_sview_acquire_header(v, s); }
+dl_lease* dl_sview_acquire_item(dl_sview* v, int64_t s, int64_t i) { return s_dl_sview_acquire_item(v, s, i); }
+void dl_sview_request_item(dl_sview* v, int64_t s, int64_t i) { s_dl_sview_request_item(v, s, i); }
 
 #define DL_BIND(n) if (strcmp(name, #n) == 0) { s_##n = (__typeof__(s_##n))fn; return 1; }
 
@@ -107,5 +113,8 @@ int dl_test_bind(const char* name, void* fn) {
     DL_BIND(dl_sview_item_slot)
     DL_BIND(dl_sview_item_kind)
     DL_BIND(dl_sview_item_key_into)
+    DL_BIND(dl_sview_acquire_header)
+    DL_BIND(dl_sview_acquire_item)
+    DL_BIND(dl_sview_request_item)
     return 0;
 }

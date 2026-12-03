@@ -203,8 +203,8 @@ static inline dl_value dl_sview_item_key(dl_sview* view, int64_t section, int64_
     return out;
 }
 
-/* Declared, not yet exported (they need the lease machinery of the flat list functions). */
-dl_lease*  dl_sview_acquire_header(dl_sview*, int64_t section);                 /* pins the header; NULL when out of range */
+/* Leases and requests, as for the flat list (read the item with dl_lease_item, release with dl_lease_release). */
+dl_lease*  dl_sview_acquire_header(dl_sview*, int64_t section);                 /* the item is the header value; NULL when out of range */
 dl_lease*  dl_sview_acquire_item(dl_sview*, int64_t section, int64_t index);    /* pins; NULL when not loaded */
 void       dl_sview_request_item(dl_sview*, int64_t section, int64_t index);    /* requests an unloaded position (the next page) */
 /* There is no sectioned visible-range function: the host shows only each section's loaded prefix, so it has no

@@ -4,7 +4,12 @@ package com.latenighthack.deltalist.nativeabi
 
 import cnames.structs.dl_slist_s
 import cnames.structs.dl_sview_s
+import cnames.structs.dl_lease_s
 import com.latenighthack.deltalist.Change
+import com.latenighthack.deltalist.Delta
+import com.latenighthack.deltalist.ItemLease
+import com.latenighthack.deltalist.acquireItemOrGet
+import com.latenighthack.deltalist.isLoadedAt
 import com.latenighthack.deltalist.Mutation
 import com.latenighthack.deltalist.Section
 import com.latenighthack.deltalist.SectionMutation
@@ -108,7 +113,7 @@ internal class DesktopSectionedView(
     private val list: DesktopSectionedList<*, *>,
     private val callbacks: CopiedSectionedCallbacks,
     private val ctx: COpaquePointer?,
-) : HandleOwner {
+) : HandleOwner, LeaseOwner {
     private val scope = CoroutineScope(SupervisorJob())
     private var job: Job? = null
 
@@ -121,13 +126,13 @@ internal class DesktopSectionedView(
     private var ids: SectionedIds? = null
     private var previousIds: SectionedIds? = null
 
-    var released = false
+    override var released = false
         private set
     var failedState = false
         private set
 
     /** Leases the view must release when it is released. */
-    internal val tracked = LinkedHashSet<TrackedLease>()
+    override val tracked: MutableSet<TrackedLease> = LinkedHashSet()
 
     private val stopped: Boolean get() = released || failedState
 
@@ -378,8 +383,8 @@ internal class DesktopSectionedView(
     /** Where the item the host has at running ([section], [index]) lives. */
     private class ItemLoc(val isNew: Boolean, val section: Int, val item: Int)
 
-    private fun itemLoc(section: Long, index: Long): ItemLoc? {
-        if (index < 0 || index >= itemCount(section)) return null
+    private fun itemLoc(section: Long, index: Long, limit: Long = itemCount(section)): ItemLoc? {
+        if (index < 0 || index >= limit) return null
         val loc = sectionLoc(section) ?: return null
         val state = states[sections.tokenAt(section) ?: return null] ?: return null
         val ref = state.items.refAt(index) ?: return null
@@ -395,6 +400,46 @@ internal class DesktopSectionedView(
     fun itemSlotRef(section: Long, index: Long): SlotRef? {
         val loc = itemLoc(section, index) ?: return null
         return SlotRef(sectionsOf(SectionLoc(loc.isNew, loc.section))[loc.section].items, loc.item)
+    }
+
+    /**
+     * Pins the item at running ([section], [index]) as an owned `dl_lease*`; null when it is outside the loaded prefix
+     * or not loaded. Never requests a page.
+     */
+    fun acquireItem(section: Long, index: Long): CPointer<dl_lease_s>? {
+        val slot = itemSlotRef(section, index) ?: return null
+        return try {
+            val lease = slot.snapshot.acquireItemOrGet(slot.index) ?: return null
+            DesktopLease.create(this, lease)
+        } catch (t: Throwable) {
+            fail(t)
+            null
+        }
+    }
+
+    /** Leases the running header of [section] (a plain value, so the lease's release does nothing). */
+    fun acquireHeader(section: Long): CPointer<dl_lease_s>? {
+        if (stopped || sectionLoc(section) == null) return null
+        val header = headerAt(section) ?: return null
+        return DesktopLease.create(this, ItemLease(header) {})
+    }
+
+    /**
+     * `SoftValue.NotLoaded.request()` for an unloaded position of [section] (the next page is at `item_count`);
+     * does nothing for a loaded position. Never acquires.
+     */
+    fun requestItem(section: Long, index: Long) {
+        if (stopped) return
+        val token = sections.tokenAt(section) ?: return
+        val size = states[token]?.items?.size?.toLong() ?: return
+        val loc = itemLoc(section, index, size) ?: return
+        try {
+            val items = sectionsOf(SectionLoc(loc.isNew, loc.section))[loc.section].items
+            if (Delta(items, Change.Reload).isLoadedAt(loc.item)) return
+            deferringDelivery { (items.softGet(loc.item) as? SoftValue.NotLoaded)?.request() }
+        } catch (t: Throwable) {
+            fail(t)
+        }
     }
 
     fun isLoaded(section: Long, index: Long): Boolean = itemLoc(section, index) != null
@@ -490,4 +535,20 @@ public fun dl_sview_item_key_into(view: CPointer<dl_sview_s>?, section: Long, in
         val v = sviewOf(view)
         if (v == null) out.setNull() else writeSectionedItemKey(v, section, index, out)
     }
+}
+
+/** Pins the item at running ([section], [index]); NULL when outside the loaded prefix. Never requests a page. */
+@CName("dl_sview_acquire_item")
+public fun dl_sview_acquire_item(view: CPointer<dl_sview_s>?, section: Long, index: Long): CPointer<dl_lease_s>? =
+    exported("dl_sview_acquire_item", null) { sviewOf(view)?.acquireItem(section, index) }
+
+/** Pins the header of running [section]; NULL when out of range. */
+@CName("dl_sview_acquire_header")
+public fun dl_sview_acquire_header(view: CPointer<dl_sview_s>?, section: Long): CPointer<dl_lease_s>? =
+    exported("dl_sview_acquire_header", null) { sviewOf(view)?.acquireHeader(section) }
+
+/** Requests an unloaded position (the next page is at `dl_sview_item_count`). Never acquires. */
+@CName("dl_sview_request_item")
+public fun dl_sview_request_item(view: CPointer<dl_sview_s>?, section: Long, index: Long) {
+    exported("dl_sview_request_item", Unit) { sviewOf(view)?.requestItem(section, index) }
 }
