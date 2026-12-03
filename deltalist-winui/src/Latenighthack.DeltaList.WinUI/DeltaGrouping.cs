@@ -11,7 +11,7 @@ namespace Latenighthack.DeltaList.WinUI;
 /// &lt;ListView ItemsSource="{Binding Source={StaticResource Grouped}}" dl:DeltaList.Enabled="True"
 ///           ItemTemplateSelector="{StaticResource RowSelector}"&gt;
 ///   &lt;ListView.GroupStyle&gt;
-///     &lt;GroupStyle&gt;
+///     &lt;GroupStyle HidesIfEmpty="False"&gt;
 ///       &lt;GroupStyle.HeaderTemplate&gt;
 ///         &lt;DataTemplate&gt;&lt;TextBlock Text="{Binding Header.Value.Title}" /&gt;&lt;/DataTemplate&gt;
 ///       &lt;/GroupStyle.HeaderTemplate&gt;
@@ -21,6 +21,7 @@ namespace Latenighthack.DeltaList.WinUI;
 /// </code>
 /// The header template's DataContext is the <see cref="DeltaSection"/>; bind to <c>Header.Value</c>. Headers stay
 /// pinned by the collection, so the binding never leases them. Sticky headers are the ItemsStackPanel default.
+/// An empty section keeps its header, as on the other platforms: leave <c>HidesIfEmpty</c> at <c>False</c>.
 /// </summary>
 public static class DeltaGrouping
 {

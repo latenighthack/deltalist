@@ -139,6 +139,7 @@ internal sealed class SectionedHarness : IDisposable
             Assert.Same(section, _outerReplay[i]);
             LearnOrCheck(sectionIds, m.Name, section.Key, sectionIds.Where(kv => kv.Key != m.Name).Select(kv => kv.Value), $"section {m.Name}");
             Assert.NotNull(section.Header.Value); // the collection holds every present section's header lease
+            Assert.True(HeaderLeaseHeld(section), $"section {m.Name}: header lease held");
             Assert.Equal(0, section.Header.Kind);
             Assert.Equal(m.Visible, section.Count);
             Assert.True(_innerReplay.ContainsKey(section), "an unhooked section");
@@ -159,6 +160,9 @@ internal sealed class SectionedHarness : IDisposable
         _sectionIds = sectionIds;
         _itemIds = itemIds;
     }
+
+    /// <summary>The section's header lease through Core internals (dltest_live_leases does not count headers).</summary>
+    public static bool HeaderLeaseHeld(DeltaSection section) => section.Header.Lease is NativeLease { IsHeld: true };
 
     private static void LearnOrCheck<TK>(Dictionary<TK, object> ids, TK name, object actual, IEnumerable<object> others, string what) where TK : notnull
     {

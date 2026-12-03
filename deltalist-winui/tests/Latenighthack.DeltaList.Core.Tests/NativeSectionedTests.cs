@@ -43,6 +43,73 @@ public sealed class NativeSectionedTests(NativeFixture fixture)
     });
 
     [Theory, MemberData(nameof(Modes))]
+    public void AnEmptySectionKeepsItsHeaderLeaseAndSlot(MoveMode mode) => Run(() =>
+    {
+        using var h = SectionedHarness.New(mode);
+        h.TakeOuter();
+
+        // A section inserted with n = 0.
+        h.InsertSection(0, 100);
+        h.InsertSection(1, 200, 1, 2);
+        Assert.Equal(new[] { "+0", "+1" }, h.TakeOuter());
+        var empty = h.C[0];
+        Assert.Empty(empty);
+        Assert.NotNull(empty.Header.Value);
+        Assert.True(SectionedHarness.HeaderLeaseHeld(empty));
+
+        // Emptying a section raises no outer event, single inner Removes, and keeps the same header slot and lease.
+        var section = h.C[1];
+        var header = section.Header;
+        var value = header.Value;
+        var lease = section.Header.Lease;
+        Assert.NotNull(value);
+        var headerEvents = 0;
+        header.PropertyChanged += (_, _) => headerEvents++;
+        var props = new List<string?>();
+        section.PropertyChanged += (_, e) => props.Add(e.PropertyName);
+        h.TakeInner(section);
+
+        h.RemoveItems(1, 0, 2);
+
+        Assert.Empty(h.TakeOuter());
+        Assert.Equal(new[] { "-0", "-0" }, h.TakeInner(section));
+        Assert.Equal(new[] { "Count", "Item[]", "Count", "Item[]" }, props);
+        Assert.Empty(section);
+        Assert.Same(section, h.C[1]);
+        Assert.Same(header, section.Header);
+        Assert.Equal(value, header.Value);
+        Assert.Same(lease, section.Header.Lease);
+        Assert.True(SectionedHarness.HeaderLeaseHeld(section));
+        Assert.Equal(0, headerEvents);
+        Assert.Equal(0, h.Live);
+
+        // Inserting back: inner Adds only, the header does not move.
+        h.InsertItems(1, 0, 7, 8);
+        Assert.Empty(h.TakeOuter());
+        Assert.Equal(new[] { "+0", "+1" }, h.TakeInner(section));
+        Assert.Same(section, h.C[1]);
+        Assert.Same(header, section.Header);
+        Assert.Same(lease, section.Header.Lease);
+        Assert.True(SectionedHarness.HeaderLeaseHeld(section));
+        Assert.Equal(0, headerEvents);
+
+        // The section that started empty fills and empties as well.
+        h.InsertItems(0, 0, 5);
+        h.RemoveItems(0, 0, 1);
+        Assert.Empty(h.TakeOuter());
+        Assert.True(SectionedHarness.HeaderLeaseHeld(empty));
+
+        // Removing an empty section releases its header lease.
+        h.RemoveItems(1, 0, 2);
+        var removedLease = (NativeLease)section.Header.Lease!;
+        h.RemoveSections(1, 1);
+        Assert.Equal(new[] { "-1" }, h.TakeOuter());
+        Assert.False(removedLease.IsHeld);
+        Assert.Null(section.Header.Lease);
+        Assert.Null(section.Header.Value);
+    });
+
+    [Theory, MemberData(nameof(Modes))]
     public void HeaderUpdateRereadsTheSectionWithoutOuterEvents(MoveMode mode) => Run(() =>
     {
         using var h = SectionedHarness.New(mode);

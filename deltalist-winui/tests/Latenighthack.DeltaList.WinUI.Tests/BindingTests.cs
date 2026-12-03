@@ -207,6 +207,61 @@ public class BindingTests
         source.RemoveSection(0); await Check("remove first section while scrolled");
     });
 
+    /// <summary>The realized group header container whose group is <paramref name="section"/>, or null.</summary>
+    private static ListViewHeaderItem? HeaderFor(ListView list, DeltaSection section) =>
+        Ui.Descendants<ListViewHeaderItem>(list).FirstOrDefault(h =>
+            IsSection(h.Content, section) || IsSection(h.DataContext, section));
+
+    private static bool IsSection(object? o, DeltaSection section) =>
+        ReferenceEquals(o, section) || (o is ICollectionViewGroup g && ReferenceEquals(g.Group, section));
+
+    [TestMethod]
+    public Task GroupedListView_EmptySectionKeepsItsHeader() => Ui.RunAsync(async () =>
+    {
+        // Section 0 is empty, section 1 has rows. GroupStyle.HidesIfEmpty must stay False.
+        using var source = TestSources.CreateGrouped(sections: 0, itemsPerSection: 0);
+        var list = new ListView { ItemTemplateSelector = Ui.Selector() };
+        var headerTemplate = Ui.Template("<TextBlock Tag='header-content' Text='{Binding Header.Value}' />");
+        list.GroupStyle.Add(new GroupStyle { HeaderTemplate = headerTemplate, HidesIfEmpty = false });
+        DeltaList.SetEnabled(list, true);
+        list.ItemsSource = DeltaGrouping.CreateViewSource(source.Sections).View;
+        Ui.Show(list);
+        source.InsertSection(0, 0);
+        source.InsertSection(1, 3);
+        await Ui.SettleAsync(list);
+        Assert.AreEqual(2, source.Sections.Count, "two sections");
+        var empty = source.Sections[0];
+        var full = source.Sections[1];
+        Assert.AreEqual(0, empty.Count);
+
+        async Task AssertHeader(string step, DeltaSection section)
+        {
+            await Ui.SettleAsync(list);
+            var header = HeaderFor(list, section);
+            Assert.IsNotNull(header, $"{step}: header container for section {section.Key}");
+            Assert.IsTrue(
+                Ui.Descendants<TextBlock>(header).Any(t => (string?)t.Tag == "header-content"),
+                $"{step}: header template content realized for section {section.Key}");
+            Assert.IsNotNull(section.Header.Value, $"{step}: header value held for section {section.Key}");
+        }
+
+        await AssertHeader("empty section from the start", empty);
+        await AssertHeader("non-empty section", full);
+
+        source.RemoveAllItems(1);
+        await Ui.SettleAsync(list);
+        Assert.AreEqual(0, full.Count);
+        Assert.AreEqual(2, source.Sections.Count, "both sections still present");
+        await AssertHeader("both empty: first", empty);
+        await AssertHeader("both empty: second", full);
+
+        source.AddItem(1, 0);
+        await Ui.SettleAsync(list);
+        Assert.AreEqual(1, full.Count);
+        await AssertHeader("item inserted back: first", empty);
+        await AssertHeader("item inserted back: second", full);
+    });
+
     // ---- UI Automation ---------------------------------------------------------------------------------------
 
     [TestMethod]

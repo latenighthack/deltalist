@@ -487,7 +487,7 @@ the binding never leases them, and headers are sticky by default (the `ItemsStac
 <ListView ItemsSource="{x:Bind GroupedResults}" dl:DeltaList.Enabled="True"
           ItemTemplateSelector="{StaticResource RowSelector}">
   <ListView.GroupStyle>
-    <GroupStyle>
+    <GroupStyle HidesIfEmpty="False">
       <GroupStyle.HeaderTemplate>
         <DataTemplate><TextBlock Text="{Binding Header.Value.Title}" /></DataTemplate>
       </GroupStyle.HeaderTemplate>
@@ -495,6 +495,8 @@ the binding never leases them, and headers are sticky by default (the `ItemsStac
   </ListView.GroupStyle>
 </ListView>
 ```
+
+An empty section keeps its header, as on the other platforms, so leave `HidesIfEmpty` at `False` and do not hide it.
 
 `ItemsRepeater` is supported by the same `DeltaList.Enabled` property. Rows expose `PositionInSet` and `SizeOfSet` to
 UI Automation, so screen readers announce "item 3 of 40" and not the number of realized containers.

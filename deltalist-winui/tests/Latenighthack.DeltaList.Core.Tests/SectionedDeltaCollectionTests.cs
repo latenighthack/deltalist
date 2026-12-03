@@ -183,6 +183,94 @@ public sealed class SectionedDeltaCollectionTests
         r.Check();
     }
 
+    [Fact]
+    public void Empty_section_keeps_its_header_lease_and_slot_through_emptying_and_refilling()
+    {
+        // Item deltas never look at MoveMode (only Move does), so one mode covers insert and remove.
+        var r = new Rig(null, Sec(1, "a"));
+
+        // (a) a section inserted with 0 items is present, with its header value and lease.
+        r.Fake.Delta(o => o.InsertSections(1, Sec(2)));
+        var empty = r.Collection[1];
+        Assert.Equal(new[] { NotifyCollectionChangedAction.Add }, r.OuterEvents.Select(e => e.Action));
+        Assert.Equal(1, r.OuterEvents[0].NewStartingIndex);
+        Assert.Empty(empty);
+        Assert.NotNull(empty.Header.Value);
+        Assert.Equal(2, r.Fake.LiveHeaderLeases);
+        r.Check();
+
+        // (b) emptying a section: no outer event, single inner Removes, header untouched and not re-acquired.
+        r.Fake.Delta(o => o.InsertItems(0, 1, I("b"), I("c")));
+        r.Check();
+        var section = r.Collection[0];
+        var header = section.Header;
+        var value = header.Value;
+        Assert.NotNull(value);
+        r.OuterEvents.Clear();
+        r.InnerEvents[section].Clear();
+        r.Fake.Log.Clear();
+        var props = new List<string?>();
+        section.PropertyChanged += (_, e) => props.Add(e.PropertyName);
+        var headerProps = new List<string?>();
+        header.PropertyChanged += (_, e) => headerProps.Add(e.PropertyName);
+
+        r.Fake.Delta(o => o.RemoveItems(0, 0, 3));
+
+        Assert.Empty(r.OuterEvents);
+        Assert.Equal(new[] { NotifyCollectionChangedAction.Remove, NotifyCollectionChangedAction.Remove, NotifyCollectionChangedAction.Remove },
+            r.InnerEvents[section].Select(e => e.Action));
+        Assert.All(r.InnerEvents[section], e => { Assert.Equal(0, e.OldStartingIndex); Assert.Single(e.OldItems!); });
+        Assert.Empty(section);
+        Assert.Equal(new[] { "Count", "Item[]", "Count", "Item[]", "Count", "Item[]" }, props);
+        Assert.Empty(headerProps);
+        Assert.Same(section, r.Collection[0]);
+        Assert.Same(header, section.Header);
+        Assert.NotNull(header.Value);
+        Assert.Equal(value, header.Value);
+        Assert.Equal(2, r.Fake.LiveHeaderLeases);
+        Assert.DoesNotContain(r.Fake.Log, l => l.Contains("H1"));
+        r.Check();
+
+        // (c) refilling: inner Adds, the header stays put, the slot instance is the same, nothing re-acquired.
+        r.InnerEvents[section].Clear();
+        r.Fake.Delta(o => o.InsertItems(0, 0, I("x"), I("y")));
+        Assert.Empty(r.OuterEvents);
+        Assert.Equal(new[] { NotifyCollectionChangedAction.Add, NotifyCollectionChangedAction.Add }, r.InnerEvents[section].Select(e => e.Action));
+        Assert.Equal(new[] { 0, 1 }, r.InnerEvents[section].Select(e => e.NewStartingIndex));
+        Assert.Same(section, r.Collection[0]);
+        Assert.Same(header, section.Header);
+        Assert.Equal(value, header.Value);
+        Assert.Empty(headerProps);
+        Assert.Equal(2, r.Fake.LiveHeaderLeases);
+        Assert.DoesNotContain(r.Fake.Log, l => l.Contains("H1"));
+        r.Check();
+
+        // (d) removing the empty section releases its header lease.
+        r.OuterEvents.Clear();
+        r.Fake.Log.Clear();
+        r.Fake.Delta(o => o.RemoveSections(1, 1));
+        Assert.Equal(NotifyCollectionChangedAction.Remove, Assert.Single(r.OuterEvents).Action);
+        Assert.Contains("release H2", r.Fake.Log);
+        Assert.Equal(1, r.Fake.LiveHeaderLeases);
+        Assert.Null(empty.Header.Value);
+        r.Check();
+    }
+
+    [Fact]
+    public void Section_emptied_by_the_last_item_while_realized_keeps_its_header()
+    {
+        var r = new Rig(null, Sec(1, "a", "b"));
+        var section = r.Collection[0];
+        r.Realize(section[0]);
+        r.Realize(section[1]);
+        r.Fake.Delta(o => o.RemoveItems(0, 0, 2));
+        Assert.Empty(section);
+        Assert.Equal(0, r.Fake.LiveItemLeases);
+        Assert.Equal(1, r.Fake.LiveHeaderLeases);
+        Assert.NotNull(section.Header.Value);
+        r.Check();
+    }
+
     [Theory]
     [InlineData(MoveMode.Move, 0, 3)]
     [InlineData(MoveMode.Move, 3, 0)]

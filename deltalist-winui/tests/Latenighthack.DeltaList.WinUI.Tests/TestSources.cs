@@ -30,6 +30,8 @@ public interface IGroupedTestSource : IDisposable
     void RemoveSection(int index);
     void AddItem(int section, int index);
     void RemoveItem(int section, int index);
+    /// <summary>Removes every item of a section in one native call; the section itself stays. Settle first so Count is current.</summary>
+    void RemoveAllItems(int section);
     void UpdateHeader(int section);
     void MoveSection(int from, int to);
 }
@@ -225,6 +227,12 @@ internal sealed unsafe class NativeGroupedSource : IGroupedTestSource
 
     public void RemoveItem(int section, int index) =>
         TestNative.Ok(TestNative.SectionItemsRemove(_ctl, section, index, 1), nameof(TestNative.SectionItemsRemove));
+
+    public void RemoveAllItems(int section)
+    {
+        var n = Sections[section].Count;
+        if (n > 0) TestNative.Ok(TestNative.SectionItemsRemove(_ctl, section, 0, n), nameof(TestNative.SectionItemsRemove));
+    }
 
     public void Dispose()
     {

@@ -43,6 +43,8 @@ internal sealed class NativeLease : ILease
     private readonly LeaseHandle _handle;
     public NativeLease(LeaseHandle handle) { _handle = handle; }
     public NativeItem Item => _handle.Item;
+    /// <summary>True while the native lease is held (not invalid, not closed). For tests.</summary>
+    internal bool IsHeld => !_handle.IsInvalid && !_handle.IsClosed;
     public void Dispose() => _handle.Dispose();
 }
 
