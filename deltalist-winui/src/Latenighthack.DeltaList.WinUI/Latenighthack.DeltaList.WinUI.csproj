@@ -8,7 +8,9 @@
     <PackageId>Latenighthack.DeltaList.WinUI</PackageId>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <UseWinUI>true</UseWinUI>
-    <EnableMsixTooling>false</EnableMsixTooling>
+    <!-- The Windows App SDK's own MSIX tooling generates the PRI: without it, `dotnet build` needs Visual Studio's
+         AppxPackage PRI tasks, which no .NET SDK ships (MSB4062 ExpandPriContent). -->
+    <EnableMsixTooling>true</EnableMsixTooling>
     <NoWarn>$(NoWarn);CS1591</NoWarn> <!-- member-level docs only where a contract is non-obvious; the types carry the XML docs -->
     <Description>WinUI 3 adapter for deltalist: DeltaList.Enabled for ListView, GridView and ItemsRepeater, DeltaSlotTemplateSelector and grouped sections.</Description>
   </PropertyGroup>
