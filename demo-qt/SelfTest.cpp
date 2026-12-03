@@ -1,0 +1,178 @@
+#include "SelfTest.h"
+
+#include "DemoObjects.h"
+
+#include <deltalist/qt/DeltaListRow.h>
+
+#include <QDir>
+#include <QEventLoop>
+#include <QImage>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTimer>
+
+#include <cstdio>
+
+namespace {
+
+int warnings = 0;
+int failures = 0;
+QtMessageHandler previousHandler = nullptr;
+
+void countingHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
+{
+    // qt.qpa.fonts only reports how long the offscreen platform took to find a font.
+    if (type != QtDebugMsg && type != QtInfoMsg && qstrcmp(context.category, "qt.qpa.fonts") != 0)
+        ++warnings;
+    previousHandler(type, context, message);
+}
+
+void pump(int milliseconds)
+{
+    QEventLoop loop;
+    QTimer::singleShot(milliseconds, &loop, &QEventLoop::quit);
+    loop.exec();
+}
+
+// Delegates (by objectName) that are on screen; those a ListView keeps in its cache buffer do not count.
+int visibleRows(QQuickItem *item, const QString &name)
+{
+    if (!item->isVisible())
+        return 0;
+    int n = 0;
+    if (item->objectName() == name) {
+        QRectF area = item->mapRectToScene(item->boundingRect());
+        for (QQuickItem *p = item->parentItem(); p; p = p->parentItem()) {
+            if (p->clip())
+                area &= p->mapRectToScene(p->boundingRect());
+        }
+        n = area.height() > 1 ? 1 : 0;
+    }
+    const auto children = item->childItems();
+    for (QQuickItem *child : children)
+        n += visibleRows(child, name);
+    return n;
+}
+
+void check(bool ok, const char *what)
+{
+    std::printf("%s %s\n", ok ? "ok  " : "FAIL", what);
+    if (!ok)
+        ++failures;
+}
+
+void report(QQuickWindow *window, const char *screen)
+{
+    QQuickItem *root = window->contentItem();
+    std::printf("%s: items=%d placeholders=%d emptyRows=%d headers=%d leases=%d\n", screen,
+                visibleRows(root, QStringLiteral("itemRow")), visibleRows(root, QStringLiteral("placeholderRow")),
+                visibleRows(root, QStringLiteral("emptyRow")), visibleRows(root, QStringLiteral("sectionHeader")),
+                deltalist::DeltaListRow::liveLeases());
+}
+
+void shot(QQuickWindow *window, const QString &dir, const char *name)
+{
+    const QString path = QDir(dir).filePath(QLatin1String(name) + QLatin1String(".png"));
+    const QImage image = window->grabWindow();
+    check(!image.isNull() && image.save(path), qPrintable(QLatin1String("saved ") + path));
+}
+
+// Rows loaded from the start of the list.
+int loadedPrefix(const deltalist::LeasingListModel *model)
+{
+    int n = 0;
+    while (n < model->count() && model->isRowLoaded(n))
+        ++n;
+    return n;
+}
+
+} // namespace
+
+void captureWarnings()
+{
+    previousHandler = qInstallMessageHandler(countingHandler);
+}
+
+int runSelfTest(QQuickWindow *window, DemoActions *actions, const deltalist::LeasingListModel *paginated,
+                const QString &dir)
+{
+    QDir().mkpath(dir);
+    QQuickItem *root = window->contentItem();
+    const auto rows = [root](const char *name) { return visibleRows(root, QLatin1String(name)); };
+    const auto show = [window](int screen) {
+        window->setProperty("screen", screen);
+        pump(300);
+    };
+    pump(500);
+
+    // Flat
+    show(0);
+    actions->flatAdd();
+    actions->flatBatchAdd();
+    pump(300);
+    actions->flatInsertBefore(0);
+    actions->flatInsertAfter(0);
+    actions->flatRemove(0);
+    pump(500);
+    report(window, "flat");
+    check(rows("itemRow") == 7, "flat shows 7 rows");
+    shot(window, dir, "flat");
+
+    // Paginated: once the first pages have loaded, scroll so that the end of the loaded rows is on screen, with
+    // placeholders below it while the next page is pending (the source takes 500 ms per page).
+    show(1);
+    pump(1500);
+    report(window, "paginated, first page");
+    check(rows("itemRow") > 0, "paginated shows loaded rows");
+    const int loaded = loadedPrefix(paginated);
+    std::printf("paginated: %d rows loaded\n", loaded);
+    QMetaObject::invokeMethod(window, "scrollPaginatedTo", Q_ARG(QVariant, loaded - 8));
+    pump(50);
+    report(window, "paginated, at the loaded boundary");
+    check(rows("itemRow") > 0 && rows("placeholderRow") > 0, "paginated shows loaded rows and placeholders together");
+    shot(window, dir, "paginated");
+    // The delegates on screen must be swapped in place as their slots load.
+    for (int i = 0; i < 100 && rows("placeholderRow") > 0; ++i)
+        pump(200);
+    report(window, "paginated, after loading");
+    check(rows("placeholderRow") == 0 && rows("itemRow") > 0, "placeholders were replaced by items");
+    shot(window, dir, "paginated-loaded");
+    actions->toggleDivisor(2);
+    pump(1500);
+    report(window, "paginated, evens hidden");
+    check(rows("itemRow") > 0, "paginated shows rows with a filter");
+    actions->toggleDivisor(2);
+    pump(500);
+
+    // Sectioned
+    show(2);
+    actions->addSection();
+    pump(300);
+    actions->addItem(0);
+    actions->moveSection(3, 0);
+    pump(500);
+    report(window, "sectioned");
+    check(rows("itemRow") == 9, "sectioned shows 9 rows");
+    check(rows("sectionHeader") >= 4, "sectioned shows section headers");
+    shot(window, dir, "sectioned");
+    actions->removeSection(0);
+    pump(500);
+    report(window, "sectioned, first section removed");
+    check(rows("itemRow") == 8, "sectioned shows 8 rows");
+
+    // Empty row (shares its items with the flat list)
+    show(3);
+    actions->flatClear();
+    pump(500);
+    report(window, "empty row");
+    check(rows("emptyRow") == 1 && rows("itemRow") == 0, "empty list shows the empty row");
+    shot(window, dir, "empty-row");
+    actions->flatAdd();
+    pump(500);
+    check(rows("emptyRow") == 0 && rows("itemRow") == 1, "adding replaces the empty row");
+
+    check(warnings == 0, "no Qt or QML warnings");
+    std::printf("self-test: %d failure(s), %d warning(s)\n", failures, warnings);
+    std::fflush(stdout);
+    return failures == 0 ? 0 : 1;
+}

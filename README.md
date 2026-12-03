@@ -506,8 +506,138 @@ chooses between a `Move` event and a `Remove` followed by an `Add` of the same s
 WinUI controls accept it is verified by the Windows CI job, and the default may change to `RemoveAdd`.
 Failures arrive on `Failed` and `Error`.
 
-**Platform adapters.** The Qt (C++) list adapter is planned follow-up work and is not in this repository
-yet. The WinUI (C#) adapter is in `deltalist-winui/`; see **WinUI** above. Until the Qt adapter lands, a host can use the C ABI above directly.
+**Platform adapters.** The WinUI (C#) adapter is in `deltalist-winui/` (see **WinUI** above) and the Qt (C++)
+adapter is in `deltalist-qt/` (see **Qt** below). Other hosts can use the C ABI above directly.
+
+**Qt.** The adapter lives in `deltalist-qt/`. It is C++20 source and QML over `deltalist.h`, not a binary: the app compiles it with
+its own compiler and Qt. It is published as `deltalist-qt-<version>-sources.zip`
+(`com.latenighthack.deltalist:deltalist-qt:<version>:sources@zip`; fetch it as PUBLISHING.md
+describes for zips) and holds the CMake target `deltalist::qt`. It needs Qt 6.8 (Core, Qml, Quick;
+Test for its tests), CMake 3.21+ and GCC 12+, Clang 15+ or Apple Clang. C++ types are in the
+namespace `deltalist`; QML imports `DeltaList`.
+
+```cmake
+set(DELTALIST_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/third_party/deltalist-native/include") # has deltalist.h
+add_subdirectory(third_party/deltalist-qt)
+target_link_libraries(myapp PRIVATE deltalist::qt <your Kotlin/Native library>)
+```
+
+The app links its own Kotlin/Native library, which supplies the `dl_` symbols, and initializes the
+runtime itself before creating a model:
+
+```cpp
+dl_runtime_init([](void (*run)(void*), void* arg) {
+    if (auto* app = QCoreApplication::instance())
+        QMetaObject::invokeMethod(app, [run, arg] { run(arg); }, Qt::QueuedConnection);
+}, nullptr);
+
+deltalist::ViewModelListModel results(app_items(),
+    [](int kind, dl_handle* item) -> QObject* { return new ResultRow(kind, item); });
+```
+
+**`DeltaListModel`** is a `QAbstractListModel` that owns a `dl_list*`; destroying it releases the
+view and the list. Its roles are `kind` (-1 when not loaded), `key`, `loaded` and `row` (the row
+object of a mounted `DeltaListRow`, or null). Reading a role never pins or requests. It has
+`count`, `requestVisible(first, last)`, `request(index)` and a `failed(message, code)` signal.
+
+| Callback | Qt notification |
+|---|---|
+| `reload` | `beginResetModel` / `endResetModel` |
+| `insert` | `beginInsertRows` / `endInsertRows` |
+| `remove` | `beginRemoveRows` / `endRemoveRows` |
+| `move` | `beginMoveRows` / `endMoveRows` |
+| `update` | `dataChanged` |
+| `end` | `countChanged` (when the count changed) and `deltaApplied` |
+
+Destroying a model releases its leases but leaves a `ListView`'s delegates in place with empty
+rows, so set the view's `model` to null before deleting the model.
+
+**`ViewModelListModel`** is a `DeltaListModel` with a row factory, which builds the object a leased
+row shows. The object has `CppOwnership` and is `deleteLater()`'d when its lease is released. There
+is no map, filter or sort: transform the list in Kotlin.
+
+**`DeltaListRow`** holds the lease of one mounted row. Put one in each item delegate. It acquires
+when the component completes, releases when it is destroyed and keeps its lease through moves.
+When a different item takes the row, it acquires the successor before releasing. An unloaded slot
+is requested, again after each delta that leaves it unloaded. It exposes `value`, `key`, `kind`,
+`loaded`, `index` and `count` (for accessible names), and gives the delegate
+`Accessible.role: Accessible.ListItem` if it sets none.
+
+```qml
+import QtQuick
+import QtQuick.Controls
+import Qt.labs.qmlmodels
+import DeltaList
+
+ListView {
+    model: results          // a DeltaListModel
+    delegate: DelegateChooser {
+        role: "kind"
+        DelegateChoice { roleValue: 0; ItemRowDelegate {} }
+        DelegateChoice { roleValue: 1; EmptyRowDelegate {} }
+        DelegateChoice { roleValue: -1; PlaceholderDelegate {} }
+    }
+}
+
+// ItemRowDelegate.qml
+Item {
+    id: row
+    required property int index
+    width: ListView.view ? ListView.view.width : 0
+    height: 40              // a delegate with no height makes the view create every row
+    DeltaListRow {
+        id: lease
+        // ListView.view is attached to the delegate's root item only.
+        model: row.ListView.view ? row.ListView.view.model : null
+        index: parent.index
+    }
+    Label { text: lease.value ? lease.value.title : "" }
+}
+```
+
+**`SectionedDeltaListModel`** owns a `dl_slist*` and flattens the sections into rows; headers are
+not rows. It adds the roles `section` (the section key as a string) and `sectionIndex`. It holds a
+lease on each section's header and builds header objects with an optional factory, read with
+`headerAt(sectionIndex)` or `headerForSection(section)`. Each section shows its contiguous loaded
+prefix; call `requestMore(sectionIndex)` when its last row appears.
+
+```qml
+ListView {
+    id: list
+    model: sections         // a SectionedDeltaListModel
+    section.property: "section"
+    section.criteria: ViewSection.FullString
+    section.labelPositioning: ViewSection.InlineLabels | ViewSection.CurrentLabelAtStart
+    section.delegate: Label {
+        required property string section
+        // Reading sectionCount re-runs the call when headers change.
+        readonly property var header: list.model.sectionCount >= 0
+            ? list.model.headerForSection(section) : null
+        text: header ? header.title : ""
+    }
+}
+```
+
+**Testing.** `deltalist-qt/tests/run-tests.sh` runs the Qt Test and Qt Quick Test suites against
+the `:demo-native` library on a macOS arm64 or Linux x64 host. `deltalist-qt/ci/linux-test.sh` runs
+them with Qt 6.8 in Docker (`linux/amd64`); build the library first with
+`./gradlew :demo-native:linkDeltalist_demoDebugSharedLinuxX64`.
+
+**Demo.** `demo-qt` shows the flat, paginated, sectioned and empty-row demo lists of
+`:demo-native`. It is a CMake project, not a Gradle module. On macOS with Homebrew's Qt:
+
+```sh
+./gradlew :demo-native:linkDeltalist_demoDebugSharedMacosArm64
+cmake -S demo-qt -B build/demo-qt -DCMAKE_PREFIX_PATH=/opt/homebrew \
+  -DDELTALIST_DEMO_LIBRARY="$PWD/demo-native/build/bin/macosArm64/deltalist_demoDebugShared/libdeltalist_demo.dylib"
+cmake --build build/demo-qt
+./build/demo-qt/demo-qt
+```
+
+`--self-test <dir>` drives every screen, saves screenshots to `<dir>` and exits; set
+`QT_QPA_PLATFORM=offscreen` to run it without a display. `demo-qt/ci/linux-build.sh` builds and
+self-tests it with Qt 6.8 in Docker. Rows show their keys rather than titles, because the demo
+library cannot read items back yet.
 
 ### Delivery and ownership contracts
 
