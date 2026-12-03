@@ -36,12 +36,12 @@ Item {
             section.delegate: Item {
                 id: sd
                 required property string section
-                property var header: view.model.headerForSection(section)
+                property var header: view.model ? view.model.headerForSection(section) : null
                 width: 200
                 height: 24
                 Connections {
                     target: view.model
-                    function onHeadersChanged() { sd.header = view.model.headerForSection(sd.section) }
+                    function onHeadersChanged() { sd.header = view.model ? view.model.headerForSection(sd.section) : null }
                 }
                 Component.onCompleted: counters.sections++
                 Component.onDestruction: counters.sectionsDestroyed++
@@ -76,7 +76,7 @@ Item {
             section.delegate: Item {
                 id: sd
                 required property string section
-                property var header: view.model.headerForSection(section)
+                property var header: view.model ? view.model.headerForSection(section) : null
                 width: 200
                 height: 24
                 Component.onCompleted: counters.sections++

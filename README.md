@@ -627,7 +627,8 @@ ListView {
     section.delegate: Label {
         required property string section
         // Reading sectionCount re-runs the call when headers change.
-        readonly property var header: list.model.sectionCount >= 0
+        // Null-safe: the view's model is set to null before the model is deleted.
+        readonly property var header: list.model && list.model.sectionCount >= 0
             ? list.model.headerForSection(section) : null
         text: header ? header.title : ""
     }

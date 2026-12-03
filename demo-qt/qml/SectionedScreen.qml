@@ -58,7 +58,7 @@ ColumnLayout {
             id: headerItem
             required property string section
             // headerForSection is a call, not a property: reading sectionCount re-runs it on headersChanged.
-            readonly property var header: screen.model.sectionCount >= 0 ? screen.model.headerForSection(section) : null
+            readonly property var header: screen.model && screen.model.sectionCount >= 0 ? screen.model.headerForSection(section) : null
 
             objectName: "sectionHeader"
             width: list.width
