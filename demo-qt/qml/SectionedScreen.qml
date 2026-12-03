@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Qt.labs.qmlmodels
+import DeltaList
 
 ColumnLayout {
     id: screen
@@ -32,6 +33,10 @@ ColumnLayout {
         model: screen.model
         delegate: DelegateChooser {
             role: "kind"
+            DelegateChoice {
+                roleValue: SectionedDeltaListModel.EmptySectionKind
+                EmptySectionDelegate {}
+            }
             DelegateChoice {
                 roleValue: 0
                 ItemRowDelegate {

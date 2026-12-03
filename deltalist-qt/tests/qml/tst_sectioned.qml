@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import Qt.labs.qmlmodels
 import DeltaList
 
 // SectionedDeltaListModel in a ListView grouped by the `section` role.
@@ -14,9 +15,12 @@ Item {
         property int rowsDestroyed: 0
         property int sections: 0
         property int sectionsDestroyed: 0
+        property int emptyRows: 0
+        property int emptyRowsDestroyed: 0
+        readonly property int liveEmptyRows: emptyRows - emptyRowsDestroyed
         readonly property int liveRows: rows - rowsDestroyed
         readonly property int liveSections: sections - sectionsDestroyed
-        function reset() { rows = 0; rowsDestroyed = 0; sections = 0; sectionsDestroyed = 0 }
+        function reset() { rows = 0; rowsDestroyed = 0; sections = 0; sectionsDestroyed = 0; emptyRows = 0; emptyRowsDestroyed = 0 }
     }
 
     Component {
@@ -88,6 +92,51 @@ Item {
         }
     }
 
+    // A DelegateChooser with a choice for the empty section row, selected by the enum.
+    Component {
+        id: chooserC
+        ListView {
+            id: view
+            width: 200
+            height: 600
+            section.property: "section"
+            section.criteria: ViewSection.FullString
+            section.delegate: Item {
+                required property string section
+                objectName: "header " + section
+                width: 200
+                height: 24
+            }
+            delegate: DelegateChooser {
+                role: "kind"
+                DelegateChoice {
+                    roleValue: 0
+                    Item {
+                        required property int index
+                        readonly property bool emptySection: false
+                        width: 200
+                        height: 20
+                    }
+                }
+                DelegateChoice {
+                    roleValue: SectionedDeltaListModel.EmptySectionKind
+                    Item {
+                        id: emptyDel
+                        required property int index
+                        required property string section
+                        readonly property bool emptySection: true
+                        property alias lease: emptyLease
+                        width: 200
+                        height: 20
+                        DeltaListRow { id: emptyLease; model: emptyDel.ListView.view ? emptyDel.ListView.view.model : null; index: emptyDel.index }
+                        Component.onCompleted: counters.emptyRows++
+                        Component.onDestruction: counters.emptyRowsDestroyed++
+                    }
+                }
+            }
+        }
+    }
+
     TestCase {
         id: tc
         name: "Sectioned"
@@ -108,17 +157,18 @@ Item {
             settle(v)
             return v
         }
-        // rows and section delegates match the model, leases match the row delegates
+        // rows and section delegates match the model, leases match the item row delegates
         // exactSections: ListView itself keeps a stale label delegate after some mutations (a plain ListModel does the
         // same), so only the first, mutation-free layout is held to the exact count; later ones to "at least".
-        function checkConsistent(v, s, totalRows, sectionsWithRows, exactSections) {
+        function checkConsistent(v, s, totalRows, sectionsWithRows, exactSections, emptyRows) {
+            var items = totalRows - (emptyRows || 0)
             // one inline label per section with rows, plus the sticky label of the current section; replaced
             // delegates are deleted a turn of the event loop later
             var wantSections = sectionsWithRows + (sectionsWithRows > 0 ? 1 : 0)
             tryVerify(function () {
                 v.forceLayout(); dlt.pump()
                 return counters.liveRows === totalRows && (exactSections ? counters.liveSections === wantSections : counters.liveSections >= wantSections)
-                    && dlt.leases === totalRows && dlt.rowLeases === totalRows
+                    && dlt.leases === items && dlt.rowLeases === items
             }, 5000, "rows " + counters.liveRows + "/" + totalRows + ", sections " + counters.liveSections + "/" + wantSections
                      + ", leases " + dlt.leases + ", row leases " + dlt.rowLeases)
             compare(v.count, totalRows)
@@ -128,7 +178,7 @@ Item {
                 var sec = m.sectionOfRow(r)
                 compare(d.section, m.sectionKey(sec), "row " + r + " section")
                 compare(d.sectionIndex, sec, "row " + r + " sectionIndex")
-                verify(d.lease.loaded)
+                compare(d.lease.loaded, !m.isEmptySectionRow(r))
             }
         }
 
@@ -228,13 +278,59 @@ Item {
             s.moveItems(1, 0, 2, 3)  // 25,26 behind the others
             settle(v)
             checkConsistent(v, s, 5, 2)
-            s.removeItems(0, 0, 1)  // the first section has no rows left: its section delegate goes
+            s.removeItems(0, 0, 1)  // the first section has no items left: the empty section row keeps its header
             settle(v)
-            checkConsistent(v, s, 4, 1)
-            compare(v.model.sectionCount, 2)  // but the section (and its header lease) stays
+            checkConsistent(v, s, 5, 2, false, 1)
+            compare(v.model.sectionCount, 2)
             s.insertItems(0, 0, [13])
             settle(v)
             checkConsistent(v, s, 5, 2)
+        }
+
+        // The header delegate of a section that is on screen, or null.
+        function headerItem(v, section) {
+            var children = v.contentItem.children
+            for (var i = 0; i < children.length; ++i)
+                if (children[i].objectName === "header " + section && children[i].visible) return children[i]
+            return null
+        }
+
+        function test_emptySectionShowsItsHeader() {
+            compare(SectionedDeltaListModel.EmptySectionKind, -2)
+            var s = dlt.sectioned()
+            var v = chooserC.createObject(root, { model: s.model })
+            views.push(v)
+            s.insertSection(0, 1, [10])
+            s.insertSection(1, 2, [])
+            s.insertSection(2, 3, [30])
+            settle(v)
+            var m = v.model
+            var key = m.sectionKey(1)
+            compare(v.count, 3)
+            tryVerify(function () { v.forceLayout(); return headerItem(v, key) !== null })
+            var row = v.itemAtIndex(1)
+            verify(row.emptySection)
+            compare(row.section, key)
+            verify(!row.lease.loaded)
+            compare(counters.liveEmptyRows, 1)
+            compare(dlt.leases, 0)  // this view's item delegates lease nothing, and the empty row never does
+            // the header sits directly above the empty row
+            compare(headerItem(v, key).y + headerItem(v, key).height, row.y)
+
+            s.insertItems(1, 0, [20])
+            settle(v)
+            tryVerify(function () { v.forceLayout(); return counters.liveEmptyRows === 0 })
+            compare(v.count, 3)
+            verify(!v.itemAtIndex(1).emptySection)
+            tryVerify(function () { v.forceLayout(); return headerItem(v, key) !== null })
+
+            s.removeItems(1, 0, 1)
+            settle(v)
+            tryVerify(function () { v.forceLayout(); return counters.liveEmptyRows === 1 })
+            compare(v.count, 3)
+            verify(v.itemAtIndex(1).emptySection)
+            tryVerify(function () { v.forceLayout(); return headerItem(v, key) !== null })
+            compare(headerItem(v, key).y + headerItem(v, key).height, v.itemAtIndex(1).y)
         }
 
         function test_headerUpdateReplacesTheHeaderObject() {

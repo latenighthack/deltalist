@@ -103,6 +103,16 @@ QVariant SectionedDeltaListModel::data(const QModelIndex &index, int role) const
     const int s = locate(index.row(), &item);
     if (s < 0)
         return {};
+    if (item < 0) {  // the empty section row
+        switch (role) {
+        case KindRole: return int(EmptySectionKind);
+        case LoadedRole: return true;
+        case RowRole: return QVariant::fromValue<QObject *>(nullptr);
+        case SectionRole: return m_sections[s].key.toString();
+        case SectionIndexRole: return s;
+        default: return {};
+        }
+    }
     switch (role) {
     case KindRole: return dl_sview_item_kind(m_view, s, item);
     case KeyRole: return rowKey(index.row());
@@ -119,7 +129,7 @@ int SectionedDeltaListModel::offsetOf(int section) const
     int64_t off = 0;
     const int n = std::min<int>(section, static_cast<int>(m_sections.size()));
     for (int i = 0; i < n; ++i)
-        off += m_sections[i].count;
+        off += m_sections[i].span();
     return clampCount(off);
 }
 
@@ -129,12 +139,13 @@ int SectionedDeltaListModel::locate(int row, int *item) const
         return -1;
     int rest = row;
     for (int s = 0; s < static_cast<int>(m_sections.size()); ++s) {
-        if (rest < m_sections[s].count) {
+        const Section &sec = m_sections[s];
+        if (rest < sec.span()) {
             if (item)
-                *item = rest;
+                *item = sec.emptyRow ? -1 : rest;
             return s;
         }
-        rest -= m_sections[s].count;
+        rest -= sec.span();
     }
     return -1;
 }
@@ -158,21 +169,23 @@ bool SectionedDeltaListModel::isRowLoaded(int row) const
 {
     int item = 0;
     const int s = locate(row, &item);
-    return m_view && s >= 0 && dl_sview_item_slot(m_view, s, item) == DL_SLOT_LOADED;
+    return m_view && s >= 0 && (item < 0 || dl_sview_item_slot(m_view, s, item) == DL_SLOT_LOADED);
 }
 
 int SectionedDeltaListModel::rowKind(int row) const
 {
     int item = 0;
     const int s = locate(row, &item);
-    return m_view && s >= 0 ? dl_sview_item_kind(m_view, s, item) : -1;
+    if (!m_view || s < 0)
+        return -1;
+    return item < 0 ? int(EmptySectionKind) : dl_sview_item_kind(m_view, s, item);
 }
 
 QVariant SectionedDeltaListModel::rowKey(int row) const
 {
     int item = 0;
     const int s = locate(row, &item);
-    if (!m_view || s < 0)
+    if (!m_view || s < 0 || item < 0)
         return {};
     return detail::readValue([&](dl_value *out) { dl_sview_item_key(m_view, s, item, out); });
 }
@@ -181,15 +194,21 @@ dl_lease *SectionedDeltaListModel::acquireRow(int row)
 {
     int item = 0;
     const int s = locate(row, &item);
-    return m_view && s >= 0 ? dl_sview_acquire_item(m_view, s, item) : nullptr;
+    return m_view && s >= 0 && item >= 0 ? dl_sview_acquire_item(m_view, s, item) : nullptr;
 }
 
 void SectionedDeltaListModel::requestRow(int row)
 {
     int item = 0;
     const int s = locate(row, &item);
-    if (m_view && s >= 0)
+    if (m_view && s >= 0 && item >= 0)
         dl_sview_request_item(m_view, s, item);
+}
+
+bool SectionedDeltaListModel::isEmptySectionRow(int row) const
+{
+    const int s = locate(row, nullptr);
+    return s >= 0 && m_sections[s].emptyRow;
 }
 
 QObject *SectionedDeltaListModel::createRowObject(int kind, dl_handle *item)
@@ -274,6 +293,7 @@ SectionedDeltaListModel::Section SectionedDeltaListModel::readSection(int64_t s)
     Section sec;
     sec.key = detail::readValue([&](dl_value *out) { dl_sview_section_key(m_view, s, out); });
     sec.count = clampCount(dl_sview_item_count(m_view, s));
+    sec.emptyRow = sec.count == 0;
     sec.headerKind = dl_sview_header_kind(m_view, s);
     sec.lease = dl_sview_acquire_header(m_view, s);
     return sec;
@@ -343,7 +363,7 @@ void SectionedDeltaListModel::resync()
     m_sections.swap(m_staged);
     int64_t rows = 0;
     for (const Section &s : m_sections)
-        rows += s.count;
+        rows += s.span();
     m_rows = clampCount(rows);
     endResetModel();
     if (!self)
@@ -420,24 +440,20 @@ void SectionedDeltaListModel::onSectionsInserted(int64_t index, int64_t n)
     int64_t rows = 0;
     for (int64_t k = 0; k < n; ++k) {
         m_staged.push_back(readSection(index + k));
-        rows += m_staged.back().count;
+        rows += m_staged.back().span();
     }
     const int off = offsetOf(static_cast<int>(index));
-    const int added = clampCount(rows);
-    if (added > 0) {
-        beginInsertRows({}, off, off + added - 1);
-        if (!self)
-            return;
-    }
+    const int added = clampCount(rows);  // at least n: every section has a row
+    beginInsertRows({}, off, off + added - 1);
+    if (!self)
+        return;
     m_sections.insert(m_sections.begin() + index, std::make_move_iterator(m_staged.begin()),
                       std::make_move_iterator(m_staged.end()));
     m_staged.clear();
     m_rows += added;
-    if (added > 0) {
-        endInsertRows();
-        if (!self)
-            return;
-    }
+    endInsertRows();
+    if (!self)
+        return;
     emitSectionIndexChanged(static_cast<int>(index + n), sectionCount() - 1);  // later sections moved down
     if (!self)
         return;
@@ -460,23 +476,19 @@ void SectionedDeltaListModel::onSectionsRemoved(int64_t index, int64_t n)
     const int off = offsetOf(static_cast<int>(index));
     int64_t rows = 0;
     for (int64_t k = 0; k < n; ++k)
-        rows += m_sections[index + k].count;
+        rows += m_sections[index + k].span();
     const int removed = clampCount(rows);
-    if (removed > 0) {
-        beginRemoveRows({}, off, off + removed - 1);
-        if (!self)
-            return;
-    }
+    beginRemoveRows({}, off, off + removed - 1);
+    if (!self)
+        return;
     // Park the removed sections in m_staged so the destructor still finds their leases if a slot deletes the model.
     m_staged.assign(std::make_move_iterator(m_sections.begin() + index),
                     std::make_move_iterator(m_sections.begin() + index + n));
     m_sections.erase(m_sections.begin() + index, m_sections.begin() + index + n);
     m_rows -= removed;
-    if (removed > 0) {
-        endRemoveRows();
-        if (!self)
-            return;
-    }
+    endRemoveRows();
+    if (!self)
+        return;
     std::vector<Section> gone;
     gone.swap(m_staged);
     for (Section &s : gone)
@@ -507,12 +519,11 @@ void SectionedDeltaListModel::onSectionMoved(int64_t from, int64_t to)
     }
     const int f = static_cast<int>(from);
     const int t = static_cast<int>(to);
-    const int count = m_sections[f].count;
     const int first = offsetOf(f);
-    const int last = first + count - 1;
+    const int last = first + m_sections[f].span() - 1;
     // Qt's destination is in coordinates before the move: the row after the section's new neighbour.
     const int dest = t > f ? offsetOf(t + 1) : offsetOf(t);
-    const bool rowsMove = count > 0 && !(dest >= first && dest <= last + 1);  // else the rows keep their positions
+    const bool rowsMove = !(dest >= first && dest <= last + 1);  // else the rows keep their positions
     auto moveBookkeeping = [&] {
         Section moved = std::move(m_sections[f]);
         m_sections.erase(m_sections.begin() + f);
@@ -566,30 +577,38 @@ void SectionedDeltaListModel::onSectionUpdated(int64_t index)
     const int oldCount = sec.count;
     const int newCount = fresh.count;
     const int off = offsetOf(s);
-    // Rows: keep the common prefix in place (paging only appends), add or drop the tail, then refresh what stays.
-    if (newCount > oldCount) {
-        beginInsertRows({}, off + oldCount, off + newCount - 1);
+    const QList<int> rowRoles{KindRole, KeyRole, LoadedRole, RowRole, SectionRole, SectionIndexRole};
+    if (oldCount == 0 && newCount > 0) {
+        if (!fillEmptySection(s, newCount, self))
+            return;
+    } else if (oldCount > 0 && newCount == 0) {
+        if (!emptySection(s, self))
+            return;
+    } else if (oldCount == 0) {  // still empty: the header changed
+        Q_EMIT dataChanged(this->index(off), this->index(off), {KindRole, SectionRole, SectionIndexRole});
+    } else {
+        // Rows: keep the common prefix in place (paging only appends), add or drop the tail, then refresh what stays.
+        if (newCount > oldCount) {
+            beginInsertRows({}, off + oldCount, off + newCount - 1);
+            if (!self)
+                return;
+            m_sections[s].count = newCount;
+            m_rows += newCount - oldCount;
+            endInsertRows();
+        } else if (newCount < oldCount) {
+            beginRemoveRows({}, off + newCount, off + oldCount - 1);
+            if (!self)
+                return;
+            m_sections[s].count = newCount;
+            m_rows -= oldCount - newCount;
+            endRemoveRows();
+        }
         if (!self)
             return;
-        m_sections[s].count = newCount;
-        m_rows += newCount - oldCount;
-        endInsertRows();
-    } else if (newCount < oldCount) {
-        beginRemoveRows({}, off + newCount, off + oldCount - 1);
-        if (!self)
-            return;
-        m_sections[s].count = newCount;
-        m_rows -= oldCount - newCount;
-        endRemoveRows();
+        Q_EMIT dataChanged(this->index(off), this->index(off + std::min(oldCount, newCount) - 1), rowRoles);
     }
     if (!self)
         return;
-    const int kept = std::min(oldCount, newCount);
-    if (kept > 0) {
-        Q_EMIT dataChanged(this->index(off), this->index(off + kept - 1), {KindRole, KeyRole, LoadedRole, RowRole, SectionRole, SectionIndexRole});
-        if (!self)
-            return;
-    }
     Q_EMIT headersChanged();
     if (!self)
         return;
@@ -618,6 +637,11 @@ void SectionedDeltaListModel::onItems(int64_t section, int32_t op, int64_t a, in
             ok = false;
             break;
         }
+        if (count == 0) {
+            if (!fillEmptySection(s, static_cast<int>(b), self))
+                return;
+            break;
+        }
         beginInsertRows({}, off + static_cast<int>(a), off + static_cast<int>(a + b - 1));
         if (!self)
             return;
@@ -630,6 +654,11 @@ void SectionedDeltaListModel::onItems(int64_t section, int32_t op, int64_t a, in
             break;
         if (a < 0 || a + b > count) {
             ok = false;
+            break;
+        }
+        if (b == count) {
+            if (!emptySection(s, self))
+                return;
             break;
         }
         beginRemoveRows({}, off + static_cast<int>(a), off + static_cast<int>(a + b - 1));
@@ -673,6 +702,47 @@ void SectionedDeltaListModel::onItems(int64_t section, int32_t op, int64_t a, in
     if (!ok)
         resync();  // inconsistent delta, or Qt rejected the move
     settle(self);
+}
+
+bool SectionedDeltaListModel::fillEmptySection(int section, int count, const QPointer<SectionedDeltaListModel> &self)
+{
+    const int off = offsetOf(section);
+    beginRemoveRows({}, off, off);
+    if (!self)
+        return false;
+    m_sections[section].emptyRow = false;
+    --m_rows;
+    endRemoveRows();
+    if (!self)
+        return false;
+    beginInsertRows({}, off, off + count - 1);
+    if (!self)
+        return false;
+    m_sections[section].count = count;
+    m_rows += count;
+    endInsertRows();
+    return !self.isNull();
+}
+
+bool SectionedDeltaListModel::emptySection(int section, const QPointer<SectionedDeltaListModel> &self)
+{
+    const int off = offsetOf(section);
+    const int count = m_sections[section].count;
+    beginRemoveRows({}, off, off + count - 1);
+    if (!self)
+        return false;
+    m_sections[section].count = 0;
+    m_rows -= count;
+    endRemoveRows();
+    if (!self)
+        return false;
+    beginInsertRows({}, off, off);
+    if (!self)
+        return false;
+    m_sections[section].emptyRow = true;
+    ++m_rows;
+    endInsertRows();
+    return !self.isNull();
 }
 
 void SectionedDeltaListModel::onFailed(dl_error *error)

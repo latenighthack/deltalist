@@ -1,13 +1,16 @@
 // SectionedDeltaListModel over the fake sectioned ABI, watched by QAbstractItemModelTester. No row is leased except
-// where stated, so the outstanding leases are the section header leases: one per section.
+// where stated, so the outstanding leases are the section header leases: one per section. A section with no items
+// has one empty section row.
 #include "fake_abi.h"
 
+#include <deltalist/qt/DeltaListRow.h>
 #include <deltalist/qt/SectionedDeltaListModel.h>
 
 #include <QAbstractItemModelTester>
 #include <QSignalSpy>
 #include <QtTest>
 
+#include <functional>
 #include <memory>
 
 using deltalist::SectionedDeltaListModel;
@@ -64,6 +67,24 @@ struct Fixture {
             QVERIFY(header);
             QCOMPARE(header->key, qint64(sec.key));
             QCOMPARE(model->headerForSection(name), header);
+            if (sec.items.empty()) {
+                QVERIFY(row < m.rowCount());
+                const QModelIndex idx = m.index(row);
+                QVERIFY(!m.data(idx, M::KeyRole).isValid());
+                QCOMPARE(m.data(idx, M::KindRole).toInt(), int(M::EmptySectionKind));
+                QCOMPARE(m.data(idx, M::SectionRole).toString(), name);
+                QCOMPARE(m.data(idx, M::SectionIndexRole).toInt(), s);
+                QVERIFY(m.data(idx, M::LoadedRole).toBool());
+                QVERIFY(!m.data(idx, M::RowRole).value<QObject *>());
+                QVERIFY(m.isEmptySectionRow(row));
+                QVERIFY(m.isRowLoaded(row));
+                QCOMPARE(m.rowKind(row), int(M::EmptySectionKind));
+                QVERIFY(!m.rowKey(row).isValid());
+                QCOMPARE(m.sectionOfRow(row), s);
+                QCOMPARE(m.itemOfRow(row), -1);
+                QCOMPARE(m.rowOf(s, 0), -1);
+                ++row;
+            }
             for (int i = 0; i < int(sec.items.size()); ++i, ++row) {
                 QVERIFY(row < m.rowCount());
                 const QModelIndex idx = m.index(row);
@@ -72,6 +93,7 @@ struct Fixture {
                 QCOMPARE(m.data(idx, M::SectionRole).toString(), name);
                 QCOMPARE(m.data(idx, M::SectionIndexRole).toInt(), s);
                 QVERIFY(m.data(idx, M::LoadedRole).toBool());
+                QVERIFY(!m.isEmptySectionRow(row));
                 QCOMPARE(m.sectionOfRow(row), s);
                 QCOMPARE(m.itemOfRow(row), i);
                 QCOMPARE(m.rowOf(s, i), row);
@@ -116,7 +138,7 @@ private Q_SLOTS:
     {
         QFETCH(bool, insideCollect);
         Fixture f({{1, {10, 11}}, {2, {}}, {3, {30}}}, insideCollect);
-        QCOMPARE(f.model->count(), 3);
+        QCOMPARE(f.model->count(), 4);  // three items and one empty section row
         CHECK_MATCHES(f);
         QCOMPARE(dlfake::counters().acquired, 3);
     }
@@ -243,6 +265,106 @@ private Q_SLOTS:
         CHECK_MATCHES(f);
     }
 
+    // The structural notifications of each transition between an empty section and one with items.
+    void emptyRowTransitions()
+    {
+        Fixture f({{1, {10}}, {2, {}}, {3, {30}}});
+        QStringList log;
+        connect(f.model, &QAbstractItemModel::rowsInserted, this, [&](const QModelIndex &, int a, int b) {
+            log << QStringLiteral("ins(%1,%2)").arg(a).arg(b);
+        });
+        connect(f.model, &QAbstractItemModel::rowsRemoved, this, [&](const QModelIndex &, int a, int b) {
+            log << QStringLiteral("rem(%1,%2)").arg(a).arg(b);
+        });
+        connect(f.model, &QAbstractItemModel::dataChanged, this,
+                [&](const QModelIndex &a, const QModelIndex &b, const QList<int> &roles) {
+                    log << QStringLiteral("chg(%1,%2)/%3").arg(a.row()).arg(b.row()).arg(roles.size());
+                });
+        QSignalSpy counts(f.model, &M::countChanged);
+        QSignalSpy headers(f.model, &M::headersChanged);
+        const auto step = [&](const std::function<void()> &op, const QStringList &expected) {
+            log.clear();
+            f.list.begin();
+            op();
+            f.list.end();
+            QCOMPARE(log, expected);
+            f.check();
+        };
+        step([&] { f.list.insertItems(1, 0, {20, 21}); }, {"rem(1,1)", "ins(1,2)"});
+        if (QTest::currentTestFailed())
+            return;
+        QCOMPARE(counts.size(), 1);
+        step([&] { f.list.removeItems(1, 0, 1); }, {"rem(1,1)"});  // one item left: no empty row
+        step([&] { f.list.removeItems(1, 0, 1); }, {"rem(1,1)", "ins(1,1)"});
+        QCOMPARE(counts.size(), 2);  // the last step kept the count
+        step([&] { f.list.updateSection(1, {}); }, {"chg(1,1)/3"});  // header update of an empty section
+        QCOMPARE(headers.size(), 1);
+        step([&] { f.list.updateSection(1, {20, 21, 22}); }, {"rem(1,1)", "ins(1,3)"});
+        step([&] { f.list.updateSection(1, {}); }, {"rem(1,3)", "ins(1,1)"});
+    }
+
+    void emptyRowIsNeverLeasedOrRequested()
+    {
+        Fixture f({{1, {}}});
+        const int acquired = dlfake::counters().acquired;
+        QCOMPARE(f.model->rowCount(), 1);
+        QVERIFY(!f.model->acquireRow(0));
+        f.model->requestRow(0);
+        QCOMPARE(dlfake::requests().size(), size_t(0));
+
+        deltalist::DeltaListRow row;
+        row.setModel(f.model);
+        row.setIndex(0);
+        static_cast<QQmlParserStatus *>(&row)->componentComplete();
+        QVERIFY(!row.loaded());
+        QVERIFY(!row.value());
+        QVERIFY(!row.key().isValid());
+        QCOMPARE(dlfake::counters().acquired, acquired);
+        QCOMPARE(dlfake::requests().size(), size_t(0));
+
+        // The row at that index becomes an item, is leased, and goes back to the empty row.
+        f.list.begin();
+        f.list.insertItems(0, 0, {10});
+        f.list.end();
+        QVERIFY(row.loaded());
+        QCOMPARE(dlfake::counters().outstanding(), 2);
+        f.list.begin();
+        f.list.removeItems(0, 0, 1);
+        f.list.end();
+        QVERIFY(!row.loaded());
+        QCOMPARE(dlfake::requests().size(), size_t(0));
+        CHECK_MATCHES(f);  // only the header lease is left
+
+        // Requesting more of an empty section is still how a paged one starts.
+        f.model->requestMore(0);
+        QCOMPARE(dlfake::requestCount(0, 0), 1);
+    }
+
+    void deleteWhileFillingAnEmptySection_data()
+    {
+        QTest::addColumn<bool>("onInsert");
+        QTest::newRow("on removing the empty row") << false;
+        QTest::newRow("on inserting the items") << true;
+    }
+    void deleteWhileFillingAnEmptySection()
+    {
+        QFETCH(bool, onInsert);
+        Fixture f({{1, {}}});
+        f.tester.reset();
+        const auto destroy = [&] {
+            delete f.model;
+            f.model = nullptr;
+        };
+        if (onInsert)
+            connect(f.model, &QAbstractItemModel::rowsInserted, this, destroy);
+        else
+            connect(f.model, &QAbstractItemModel::rowsRemoved, this, destroy);
+        f.list.begin();
+        f.list.insertItems(0, 0, {11});
+        QVERIFY(!f.model);
+        f.list.end();
+    }
+
     void failed()
     {
         Fixture f({{1, {10}}});
@@ -261,7 +383,7 @@ private Q_SLOTS:
         QSignalSpy resets(f.model, &QAbstractItemModel::modelReset);
         f.list.begin();
         f.list.sections[0].items = {10, 11};
-        f.list.sendItems(0, DL_ITEMS_REMOVE, 5, 9);  // out of range for the model's one row
+        f.list.sendItems(0, DL_ITEMS_REMOVE, 5, 9);  // out of range for the section's one item
         f.list.end();
         QCOMPARE(resets.size(), 1);
         CHECK_MATCHES(f);
@@ -289,6 +411,8 @@ private Q_SLOTS:
         for (const char *name : {"kind", "key", "loaded", "row", "section", "sectionIndex"})
             QVERIFY2(names.contains(name), name);
         QVERIFY(!f.model->headerAt(5));
+        QVERIFY(!f.model->isEmptySectionRow(0));
+        QVERIFY(!f.model->isEmptySectionRow(1));
         QCOMPARE(f.model->headerKind(5), -1);
         QCOMPARE(f.model->sectionOfRow(1), -1);
         QCOMPARE(f.model->rowKind(0), dlfake::kRowKind);

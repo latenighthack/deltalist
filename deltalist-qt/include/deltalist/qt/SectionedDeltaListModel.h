@@ -13,8 +13,8 @@ namespace deltalist {
 /*
  * A QAbstractListModel over one collected dl_slist (deltalist.h) that flattens the sections into one list.
  *
- * QML's ListView has no typed sections: it groups adjacent rows by a string role. Row r of the model is item i of
- * section s; the `section` role carries the section's key as a string (ListView.section.property: "section") and
+ * QML's ListView has no typed sections: it groups adjacent rows by a string role. A row of the model is item i of
+ * section s, or the empty section row of a section with no items (below); the `section` role carries the section's key as a string (ListView.section.property: "section") and
  * `sectionIndex` its index. Section headers are not rows. Use headerAt() / headerForSection() from
  * ListView.section.delegate, e.g.
  *     section.property: "section"; section.criteria: ViewSection.FullString
@@ -22,8 +22,17 @@ namespace deltalist {
  *     section.delegate: Item { property var header: model.headerForSection(section) ... }
  *
  * Each section shows its contiguous loaded prefix (dl_sview_item_count), as the UIKit and AppKit sectioned sources do,
- * so every row is loaded. Page a section in with requestMore(sectionIndex) (when its end is on screen); the new items
- * arrive as section_updated and become rows. A section with no items has no rows, so ListView shows no header for it.
+ * so every item row is loaded. Page a section in with requestMore(sectionIndex) (when its end is on screen); the new
+ * items arrive as section_updated and become rows.
+ *
+ * ListView draws a section header only above rows, so a section with no items (itemCount 0, including a paged section
+ * with nothing loaded yet) has exactly one row, the empty section row, and its header shows as on the other platforms.
+ * Its roles: `kind` EmptySectionKind (-2; item kinds must not use it), `section`, `sectionIndex`, `loaded` true, `key`
+ * invalid, `row` null. It is no item: acquireRow() returns nullptr (a DeltaListRow on it holds nothing), requestRow()
+ * does nothing, itemOfRow() is -1 and isEmptySectionRow() is true. A DelegateChooser needs a choice for it:
+ *     DelegateChoice { roleValue: SectionedDeltaListModel.EmptySectionKind; ... }
+ * When a section gains its first item the empty section row is removed and the item rows inserted, and the reverse
+ * when it loses its last.
  *
  * Ownership: takes ownership of `source` (as DeltaListModel does); the destructor releases the header leases, the view
  * and then the source.
@@ -49,6 +58,10 @@ public:
         SectionIndexRole,           // "sectionIndex": int
     };
     Q_ENUM(SectionRoles)
+    enum RowKinds {
+        EmptySectionKind = -2,  // `kind` of the empty section row
+    };
+    Q_ENUM(RowKinds)
 
     using ObjectFactory = std::function<QObject *(int kind, dl_handle *item)>;
 
@@ -78,9 +91,10 @@ public:
     dl_sview *view() const { return m_view; }
 
     int sectionCount() const { return static_cast<int>(m_sections.size()); }
-    // (section, item) of a model row; (-1, -1) when out of range.
+    // (section, item) of a model row; (-1, -1) when out of range, item -1 for an empty section row.
     Q_INVOKABLE int sectionOfRow(int row) const;
     Q_INVOKABLE int itemOfRow(int row) const;
+    Q_INVOKABLE bool isEmptySectionRow(int row) const;
     // Row of item `item` of section `sectionIndex`, or -1.
     Q_INVOKABLE int rowOf(int sectionIndex, int item) const;
     Q_INVOKABLE QObject *headerAt(int sectionIndex);
@@ -98,10 +112,13 @@ Q_SIGNALS:
 private:
     struct Section {
         QVariant key;
-        int count = 0;
+        int count = 0;          // item rows
+        bool emptyRow = false;  // the empty section row is present (then count == 0)
         int headerKind = -1;
         dl_lease *lease = nullptr;
         QObject *header = nullptr;
+        // Model rows. 0 only between the two operations that swap the empty section row and the item rows.
+        int span() const { return emptyRow ? 1 : count; }
     };
 
     static void cbBegin(void *ctx);
@@ -128,8 +145,13 @@ private:
 
     Section readSection(int64_t s);  // key, item count and a header lease (acquired)
     static void dispose(Section &s);  // releases the lease and schedules the header object for deletion
-    int offsetOf(int section) const;  // flattened row of a section's first item (section == size: total rows)
-    int locate(int row, int *item) const;  // section of a row, -1 when out of range
+    int offsetOf(int section) const;  // flattened row of a section's first row (section == size: total rows)
+    // Section of a row, -1 when out of range; *item is -1 for an empty section row.
+    int locate(int row, int *item) const;
+    // Replace the empty section row by `count` item rows, and all item rows by the empty section row. Both return false
+    // when a slot deleted the model.
+    bool fillEmptySection(int section, int count, const QPointer<SectionedDeltaListModel> &self);
+    bool emptySection(int section, const QPointer<SectionedDeltaListModel> &self);
     void resync();  // full reset from the view (inconsistent delta, or Qt rejected an operation)
     void emitSectionIndexChanged(int firstSection, int lastSection);
     void settle(const QPointer<SectionedDeltaListModel> &self);

@@ -600,15 +600,27 @@ Item {
 ```
 
 **`SectionedDeltaListModel`** owns a `dl_slist*` and flattens the sections into rows; headers are
-not rows. It adds the roles `section` (the section key as a string) and `sectionIndex`. It holds a
+not rows. `ListView` draws a header only above rows, so a section with no items has one empty section
+row and shows its header, as on the other platforms: its `kind` is
+`SectionedDeltaListModel.EmptySectionKind` (-2), it has no key and takes no item lease (a paged
+section with nothing loaded shows it too; call `requestMore` from it). It adds the roles `section` (the section key as a string) and `sectionIndex`. It holds a
 lease on each section's header and builds header objects with an optional factory, read with
 `headerAt(sectionIndex)` or `headerForSection(section)`. Each section shows its contiguous loaded
 prefix; call `requestMore(sectionIndex)` when its last row appears.
 
 ```qml
+// import Qt.labs.qmlmodels, import DeltaList
 ListView {
     id: list
     model: sections         // a SectionedDeltaListModel
+    delegate: DelegateChooser {
+        role: "kind"
+        DelegateChoice { roleValue: 0; ItemRowDelegate {} }
+        DelegateChoice {
+            roleValue: SectionedDeltaListModel.EmptySectionKind
+            Label { text: "No items" }
+        }
+    }
     section.property: "section"
     section.criteria: ViewSection.FullString
     section.labelPositioning: ViewSection.InlineLabels | ViewSection.CurrentLabelAtStart

@@ -48,6 +48,7 @@ qt_add_qml_module(demo-qt
         qml/EmptyRowScreen.qml
         qml/ItemRowDelegate.qml
         qml/EmptyRowDelegate.qml
+        qml/EmptySectionDelegate.qml
         qml/PlaceholderDelegate.qml)
 target_include_directories(demo-qt PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(demo-qt PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2

@@ -116,7 +116,7 @@ struct SecFixture
     {
         int n = 0;
         for (const Sec &s : shadow)
-            n += s.items.size();
+            n += qMax<qsizetype>(s.items.size(), 1);  // a section with no items has the empty section row
         return n;
     }
 
@@ -145,6 +145,19 @@ struct SecFixture
                 bad << QStringLiteral("itemCount(%1) %2, expected %3").arg(s).arg(model->itemCount(s)).arg(sec.items.size());
             if (model->headerKind(s) != 0)
                 bad << QStringLiteral("headerKind(%1) %2").arg(s).arg(model->headerKind(s));
+            if (sec.items.isEmpty()) {
+                const QModelIndex idx = model->index(row);
+                if (!model->isEmptySectionRow(row) || model->data(idx, LeasingListModel::KindRole).toInt() != SectionedDeltaListModel::EmptySectionKind
+                    || !model->data(idx, LeasingListModel::LoadedRole).toBool() || model->data(idx, LeasingListModel::KeyRole).isValid()
+                    || model->acquireRow(row) != nullptr)
+                    bad << QStringLiteral("row %1 is not an empty section row").arg(row);
+                if (model->data(idx, SectionedDeltaListModel::SectionRole).toString() != skey
+                    || model->data(idx, SectionedDeltaListModel::SectionIndexRole).toInt() != s)
+                    bad << QStringLiteral("empty row %1 section roles").arg(row);
+                if (model->sectionOfRow(row) != s || model->itemOfRow(row) != -1 || model->rowOf(s, 0) != -1)
+                    bad << QStringLiteral("empty row %1 mapping").arg(row);
+                ++row;
+            }
             for (int i = 0; i < sec.items.size(); ++i, ++row) {
                 const QModelIndex idx = model->index(row);
                 const QVariant k = model->data(idx, LeasingListModel::KeyRole);
@@ -162,7 +175,7 @@ struct SecFixture
                     bad << QStringLiteral("row %1 sectionIndex %2, expected %3").arg(row).arg(model->data(idx, SectionedDeltaListModel::SectionIndexRole).toInt()).arg(s);
                 if (model->data(idx, LeasingListModel::KindRole).toInt() != 0 || !model->data(idx, LeasingListModel::LoadedRole).toBool())
                     bad << QStringLiteral("row %1 kind/loaded").arg(row);
-                if (model->sectionOfRow(row) != s || model->itemOfRow(row) != i || model->rowOf(s, i) != row)
+                if (model->isEmptySectionRow(row) || model->sectionOfRow(row) != s || model->itemOfRow(row) != i || model->rowOf(s, i) != row)
                     bad << QStringLiteral("row %1 mapping (%2,%3)").arg(row).arg(model->sectionOfRow(row)).arg(model->itemOfRow(row));
             }
         }
@@ -248,20 +261,87 @@ private slots:
         QCOMPARE(f.model->data(f.model->index(5), SectionedDeltaListModel::SectionIndexRole).toInt(), 2);
     }
 
-    void sectionWithoutItemsHasNoRowsButAHeader()
+    void sectionWithoutItemsHasOneEmptyRow()
     {
         SecFixture f;
         f.insertSection(0, 1, {});
         pump();
-        QCOMPARE(f.model->rowCount(), 0);
+        QCOMPARE(f.model->rowCount(), 1);
+        QCOMPARE(f.model->count(), 1);
         QCOMPARE(f.model->sectionCount(), 1);
-        QVERIFY(f.rec->log.isEmpty());
+        QCOMPARE(f.model->itemCount(0), 0);
+        QCOMPARE(rowLog(f), QStringList{"ins(0,0)"});
         QVERIFY(f.model->headerAt(0) != nullptr);
         VERIFY_SEC(f);
-        QCOMPARE(f.insertItems(0, 0, {10, 11}), 0);  // the section's rows appear
+        f.rec->clear();
+        QCOMPARE(f.insertItems(0, 0, {10, 11}), 0);  // the items replace the empty row
         pump();
-        QCOMPARE(f.rec->log, QStringList{"ins(0,1)"});
+        QCOMPARE(f.rec->log, (QStringList{"rem(0,0)", "ins(0,1)"}));
         VERIFY_SEC(f);
+        f.rec->clear();
+        QCOMPARE(f.removeItems(0, 0, 2), 0);  // and come back
+        pump();
+        QCOMPARE(f.rec->log, (QStringList{"rem(0,1)", "ins(0,0)"}));
+        VERIFY_SEC(f);
+        QCOMPARE(dltest_live_leases(), qint64(0));
+    }
+
+    void emptySectionsThroughSectionChanges()
+    {
+        SecFixture f;
+        f.insertSection(0, 1, {});
+        f.insertSection(1, 2, {20, 21});
+        f.insertSection(2, 3, {});
+        pump();
+        VERIFY_SEC(f);
+        f.rec->clear();
+        f.insertSection(0, 4, {});  // an empty section in front: later sectionIndex roles shift
+        pump();
+        QCOMPARE(f.rec->log, (QStringList{"ins(0,0)", "chg(1,4)r"}));
+        VERIFY_SEC(f);
+        f.rec->clear();
+        QCOMPARE(f.updateHeader(1), 0);  // header update of an empty section: its empty row changes
+        pump();
+        QCOMPARE(f.rec->log, QStringList{"chg(1,1)"});
+        VERIFY_SEC(f);
+        f.rec->clear();
+        QCOMPARE(f.moveSection(3, 0), 0);
+        pump();
+        QCOMPARE(rowLog(f), QStringList{"mov(4,4->0)"});
+        VERIFY_SEC(f);
+        f.rec->clear();
+        f.removeSections(0, 2);
+        pump();
+        QCOMPARE(rowLog(f), QStringList{"rem(0,1)"});
+        VERIFY_SEC(f);
+        QCOMPARE(f.reload(), 0);
+        pump();
+        VERIFY_SEC(f);
+        QCOMPARE(f.model->rowCount(), 3);
+    }
+
+    void pagedSectionGrowsFromNothingLoaded()
+    {
+        SecFixture f;
+        QCOMPARE(f.insertSection(0, 1, {10, 11, 12}, 0), 0);
+        f.insertSection(1, 2, {20});
+        pump();
+        QCOMPARE(f.model->itemCount(0), 0);
+        QVERIFY(f.model->isEmptySectionRow(0));
+        VERIFY_SEC(f);
+        dltest_sectioned_clear_requests(f.ctl);
+        f.model->requestRow(0);  // the empty row is not a slot
+        int64_t sections[4], indexes[4];
+        QCOMPARE(dltest_sectioned_requests(f.ctl, sections, indexes, 4), qint64(0));
+        f.model->requestMore(0);
+        QCOMPARE(dltest_sectioned_requests(f.ctl, sections, indexes, 4), qint64(1));
+        QCOMPARE(indexes[0], qint64(0));
+        f.rec->clear();
+        QCOMPARE(f.loadMore(0, 2), 0);
+        pump();
+        QCOMPARE(rowLog(f), (QStringList{"rem(0,0)", "ins(0,1)"}));
+        VERIFY_SEC(f);
+        QCOMPARE(dltest_live_leases(), qint64(0));
     }
 
     void sectionRemove_data()
@@ -309,7 +389,7 @@ private slots:
         SecFixture f;
         f.insertSection(0, 1, {10, 11});
         f.insertSection(1, 2, {20, 21, 22});
-        f.insertSection(2, 3, {});  // an empty section moves without moving rows
+        f.insertSection(2, 3, {});  // an empty section moves its empty row
         f.insertSection(3, 4, {40});
         pump();
         VERIFY_SEC(f);
@@ -317,8 +397,8 @@ private slots:
         QCOMPARE(f.moveSection(from, to), 0);
         pump();
         VERIFY_SEC(f);  // rows, section and sectionIndex roles, stable keys; every notification read back
-        QVERIFY(rowLog(f).size() <= 1);
-        QVERIFY(rowLog(f).isEmpty() || rowLog(f).first().startsWith(QLatin1String("mov(")));
+        QCOMPARE(rowLog(f).size(), 1);
+        QVERIFY(rowLog(f).first().startsWith(QLatin1String("mov(")));
     }
 
     void sectionMoveKeepsRowObjects()
@@ -451,7 +531,7 @@ private slots:
         f.insertItems(0, 1, {11, 12});  // grows the first section; later sections shift down
         pump();
         VERIFY_SEC(f);
-        f.removeItems(1, 0, 1);  // empties the middle section: no rows, still a section
+        f.removeItems(1, 0, 1);  // empties the middle section: one empty section row
         pump();
         VERIFY_SEC(f);
         QCOMPARE(f.model->sectionCount(), 3);

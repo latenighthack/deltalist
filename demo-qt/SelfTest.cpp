@@ -3,6 +3,7 @@
 #include "DemoObjects.h"
 
 #include <deltalist/qt/DeltaListRow.h>
+#include <deltalist/qt/SectionedDeltaListModel.h>
 
 #include <QDir>
 #include <QEventLoop>
@@ -54,6 +55,20 @@ int visibleRows(QQuickItem *item, const QString &name)
     return n;
 }
 
+// Whether the header of the section with this `section` role string is on screen.
+bool headerVisible(QQuickItem *item, const QString &section)
+{
+    if (item->objectName() == QLatin1String("sectionHeader") && item->property("section").toString() == section
+        && visibleRows(item, item->objectName()) > 0)
+        return true;
+    const auto children = item->childItems();
+    for (QQuickItem *child : children) {
+        if (headerVisible(child, section))
+            return true;
+    }
+    return false;
+}
+
 void check(bool ok, const char *what)
 {
     std::printf("%s %s\n", ok ? "ok  " : "FAIL", what);
@@ -64,9 +79,10 @@ void check(bool ok, const char *what)
 void report(QQuickWindow *window, const char *screen)
 {
     QQuickItem *root = window->contentItem();
-    std::printf("%s: items=%d placeholders=%d emptyRows=%d headers=%d leases=%d\n", screen,
+    std::printf("%s: items=%d placeholders=%d emptyRows=%d emptySections=%d headers=%d leases=%d\n", screen,
                 visibleRows(root, QStringLiteral("itemRow")), visibleRows(root, QStringLiteral("placeholderRow")),
-                visibleRows(root, QStringLiteral("emptyRow")), visibleRows(root, QStringLiteral("sectionHeader")),
+                visibleRows(root, QStringLiteral("emptyRow")), visibleRows(root, QStringLiteral("emptySectionRow")),
+                visibleRows(root, QStringLiteral("sectionHeader")),
                 deltalist::DeltaListRow::liveLeases());
 }
 
@@ -159,6 +175,25 @@ int runSelfTest(QQuickWindow *window, DemoActions *actions, const deltalist::Lea
     pump(500);
     report(window, "sectioned, first section removed");
     check(rows("itemRow") == 8, "sectioned shows 8 rows");
+    // Emptying a section keeps its header on screen, above the empty section row.
+    const auto *sectioned =
+        qobject_cast<deltalist::SectionedDeltaListModel *>(window->property("sectionedModel").value<QObject *>());
+    check(sectioned && sectioned->sectionCount() > 0, "sectioned model has a section");
+    if (sectioned && sectioned->sectionCount() > 0) {
+        const QString section = sectioned->sectionKey(0);
+        const int removed = sectioned->itemCount(0);
+        for (int i = removed; i > 0; --i)
+            actions->removeItem(0, 0);
+        pump(500);
+        report(window, "sectioned, first section emptied");
+        check(removed > 0 && sectioned->itemCount(0) == 0, "the first section was emptied");
+        check(headerVisible(root, section), "the emptied section keeps its header on screen");
+        check(rows("emptySectionRow") == 1 && rows("itemRow") == 8 - removed, "the emptied section shows its empty row");
+        shot(window, dir, "sectioned-empty");
+        actions->addItem(0);
+        pump(500);
+        check(rows("emptySectionRow") == 0 && headerVisible(root, section), "adding replaces the empty section row");
+    }
 
     // Empty row (shares its items with the flat list)
     show(3);
