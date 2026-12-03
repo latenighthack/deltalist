@@ -560,7 +560,9 @@ is no map, filter or sort: transform the list in Kotlin.
 
 **`DeltaListRow`** holds the lease of one mounted row. Put one in each item delegate. It acquires
 when the component completes, releases when it is destroyed and keeps its lease through moves.
-When a different item takes the row, it acquires the successor before releasing. An unloaded slot
+When a different item takes the row, it acquires the successor before releasing. With
+`reuseItems`, a delegate in the view's reuse pool holds no lease or row object; `DeltaListRow`
+sees the pooling itself and acquires again on reuse. An unloaded slot
 is requested, again after each delta that leaves it unloaded. It exposes `value`, `key`, `kind`,
 `loaded`, `index` and `count` (for accessible names), and gives the delegate
 `Accessible.role: Accessible.ListItem` if it sets none.

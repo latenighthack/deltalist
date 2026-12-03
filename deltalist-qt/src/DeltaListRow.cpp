@@ -13,6 +13,17 @@ namespace deltalist {
 namespace {
 std::atomic<int> g_liveLeases{0};
 
+// The attached object a view puts on a delegate root (QQuickListViewAttached, QQuickTableViewAttached, ...). Those
+// types are private, so it is recognised among the item's children by its signals and class name.
+bool isViewAttached(const QObject *o)
+{
+    if (!o || qobject_cast<const QQuickItem *>(o))
+        return false;
+    const QMetaObject *mo = o->metaObject();
+    return mo->indexOfSignal("pooled()") >= 0 && mo->indexOfSignal("reused()") >= 0
+        && QByteArray(mo->className()).endsWith("Attached");
+}
+
 bool sameKey(const QVariant &a, const QVariant &b)
 {
     return detail::keyToken(a) == detail::keyToken(b);
@@ -121,7 +132,69 @@ void DeltaListRow::componentComplete()
     QQuickItem::componentComplete();
     m_complete = true;
     applyAccessibleDefault();
+    watchViewPools();  // before the first sync, so that a later pooled() is never missed
     sync();
+}
+
+void DeltaListRow::itemChange(ItemChange change, const ItemChangeData &data)
+{
+    QQuickItem::itemChange(change, data);
+    if (change == ItemParentHasChanged && m_complete)
+        watchViewPools();
+}
+
+void DeltaListRow::watchViewPools()
+{
+    for (const auto &item : std::as_const(m_watchedItems)) {
+        if (item && item != this)
+            disconnect(item, &QQuickItem::parentChanged, this, &DeltaListRow::watchViewPools);
+    }
+    m_watchedItems.clear();
+
+    // Every ancestor, not just the nearest delegate: a row in a nested view is also pooled with the outer delegate.
+    QList<QPointer<QObject>> found;
+    for (QQuickItem *item = this; item; item = item->parentItem()) {
+        m_watchedItems.append(item);
+        if (item != this)  // our own reparenting arrives through itemChange
+            connect(item, &QQuickItem::parentChanged, this, &DeltaListRow::watchViewPools);
+        for (QObject *child : item->children()) {
+            if (isViewAttached(child))
+                found.append(child);
+        }
+    }
+
+    for (const auto &old : std::as_const(m_viewAttached)) {
+        if (!old || found.contains(old))
+            continue;
+        if (m_pooledBy.contains(old))
+            found.append(old);  // keep listening until its reused()
+        else
+            old->disconnect(this);
+    }
+    for (const auto &attached : std::as_const(found)) {
+        if (m_viewAttached.contains(attached))
+            continue;
+        connect(attached, SIGNAL(pooled()), this, SLOT(onViewPooled()));
+        connect(attached, SIGNAL(reused()), this, SLOT(onViewReused()));
+        connect(attached, &QObject::destroyed, this, [this](QObject *o) { m_pooledBy.remove(o); });
+    }
+    m_viewAttached = found;
+}
+
+void DeltaListRow::onViewPooled()
+{
+    m_pooledBy.insert(sender());
+    Held old = takeHeld();
+    if (!old.lease && !old.value)
+        return;
+    discard(Held(old));
+    emitChanges(old);
+}
+
+void DeltaListRow::onViewReused()
+{
+    if (m_pooledBy.remove(sender()) && !pooled())
+        sync();
 }
 
 void DeltaListRow::onLeasesAboutToBeReleased()
@@ -139,7 +212,7 @@ void DeltaListRow::onLeasesAboutToBeReleased()
 
 void DeltaListRow::sync()
 {
-    if (!m_complete)
+    if (!m_complete || pooled())
         return;
     if (m_syncing) {  // a signal emitted by doSync changed index/model again
         m_resync = true;
@@ -159,6 +232,8 @@ void DeltaListRow::sync()
 
 void DeltaListRow::doSync()
 {
+    if (pooled())  // pooled by a signal handler during the previous pass
+        return;
     LeasingListModel *model = m_model;
     const bool inRange = model && m_index >= 0 && m_index < model->count();
 
@@ -192,7 +267,7 @@ void DeltaListRow::doSync()
     discard(Held(before));
     if (changed)
         emitChanges(before);
-    if (inRange)
+    if (inRange && !pooled())
         model->requestRow(m_index);
 }
 

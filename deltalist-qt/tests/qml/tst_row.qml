@@ -3,7 +3,7 @@ import QtTest
 import DeltaList
 
 // DeltaListRow inside a real ListView: value identity through moves, lease release on delegate destruction,
-// successor-before-release on delegate reuse, model destruction.
+// successor-before-release on reassignment, model destruction.
 Item {
     id: root
     width: 200
@@ -13,9 +13,13 @@ Item {
         id: counters
         property int created: 0
         property int destroyed: 0
-        property int reused: 0
         readonly property int live: created - destroyed
-        function reset() { created = 0; destroyed = 0; reused = 0 }
+        function reset() { created = 0; destroyed = 0 }
+    }
+
+    Component {
+        id: rowC
+        DeltaListRow {}
     }
 
     Component {
@@ -34,7 +38,6 @@ Item {
                 DeltaListRow { id: lease; model: del.ListView.view ? del.ListView.view.model : null; index: del.index }
                 Component.onCompleted: counters.created++
                 Component.onDestruction: counters.destroyed++
-                ListView.onReused: counters.reused++
             }
         }
     }
@@ -141,28 +144,23 @@ Item {
             s.destroyModel()
         }
 
-        function test_reusedDelegateAcquiresSuccessorBeforeReleasing() {
+        // A mounted row that takes another item. (A pooled delegate holds nothing when it is reused: tst_pool.qml.)
+        function test_reassignedRowAcquiresSuccessorBeforeReleasing() {
             var s = dlt.range(200)
-            var v = makeView(s.model, { reuseItems: true, cacheBuffer: 0 })
-            for (var w = 1; w <= 10; ++w) { v.contentY = w * 20; v.forceLayout() }  // warm up the pool
-            var created = counters.created
-            var n = counters.live
-            verify(n > 0)
+            var row = rowC.createObject(root, { model: s.model, index: 0 })
+            compare(dlt.leases, 1)
             dlt.clearCreateLog()
-            for (var i = 11; i <= 40; ++i) {
-                v.contentY = i * 20
-                v.forceLayout()
-            }
-            verify(counters.reused > 0)
-            compare(counters.created, created)  // pure reuse: the delegate count is constant
-            compare(counters.live, n)
-            compare(dlt.leases, n)
-            compare(dlt.rowLeases, n)
+            for (var i = 1; i <= 10; ++i) row.index = i
             var log = dlt.leasesAtCreate
-            verify(log.length > 0)
-            // Each reused delegate built its new row object while it still held the previous lease: n + 1 leases.
+            compare(log.length, 10)
+            // Each new row object was built while the previous lease was still held.
             for (var k = 0; k < log.length; ++k)
-                compare(log[k], n + 1)
+                compare(log[k], 2)
+            dlt.pump()
+            compare(dlt.leases, 1)
+            compare(row.key, 10)
+            row.destroy(); wait(0); dlt.pump()
+            compare(dlt.leases, 0)
             s.destroyModel()
         }
 
