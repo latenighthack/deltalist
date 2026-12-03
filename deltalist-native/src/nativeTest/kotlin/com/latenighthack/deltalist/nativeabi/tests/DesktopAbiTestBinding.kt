@@ -9,8 +9,13 @@ import com.latenighthack.deltalist.nativeabi.dl_handle_release
 import com.latenighthack.deltalist.nativeabi.dl_runtime_init
 import com.latenighthack.deltalist.nativeabi.dl_value_free
 import com.latenighthack.deltalist.nativeabi.shim.dl_test_bind
-import com.latenighthack.deltalist.nativeabi.setInt
-import com.latenighthack.deltalist.nativeabi.setString
+import com.latenighthack.deltalist.nativeabi.dl_list_collect
+import com.latenighthack.deltalist.nativeabi.dl_list_release
+import com.latenighthack.deltalist.nativeabi.dl_view_count
+import com.latenighthack.deltalist.nativeabi.dl_view_key_into
+import com.latenighthack.deltalist.nativeabi.dl_view_kind
+import com.latenighthack.deltalist.nativeabi.dl_view_release
+import com.latenighthack.deltalist.nativeabi.dl_view_slot
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -38,12 +43,12 @@ internal object DesktopAbiTestBinding {
         bind("dl_error_message", staticCFunction(::dl_error_message))
         bind("dl_error_kind", staticCFunction(::dl_error_kind))
         bind("dl_error_release", staticCFunction(::dl_error_release))
-        // T02 has no list source yet: a test implementation stands in for the real dl_view_key_into.
-        bind("dl_view_key_into", staticCFunction(::testViewKeyInto))
+        bind("dl_view_key_into", staticCFunction(::dl_view_key_into))
+        bind("dl_list_collect", staticCFunction(::dl_list_collect))
+        bind("dl_view_release", staticCFunction(::dl_view_release))
+        bind("dl_list_release", staticCFunction(::dl_list_release))
+        bind("dl_view_count", staticCFunction(::dl_view_count))
+        bind("dl_view_slot", staticCFunction(::dl_view_slot))
+        bind("dl_view_kind", staticCFunction(::dl_view_kind))
     }
-}
-
-/** Stand-in for `dl_view_key_into` until lists exist: writes the index as a DL_INT key, or its text as a DL_STRING. */
-private fun testViewKeyInto(view: CPointer<cnames.structs.dl_view_s>?, index: Long, out: CPointer<com.latenighthack.deltalist.nativeabi.c.dl_value>?) {
-    if (index % 2L == 0L) out!!.setInt(index * 10) else out!!.setString("key-$index")
 }

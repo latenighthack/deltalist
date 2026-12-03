@@ -20,6 +20,13 @@ static int32_t (*s_dl_error_kind)(dl_error*);
 static void (*s_dl_error_release)(dl_error*);
 static void (*s_dl_view_key_into)(dl_view*, int64_t, dl_value*);
 
+static dl_view* (*s_dl_list_collect)(dl_list*, const dl_list_callbacks*, void*);
+static void (*s_dl_view_release)(dl_view*);
+static void (*s_dl_list_release)(dl_list*);
+static int64_t (*s_dl_view_count)(dl_view*);
+static dl_slot (*s_dl_view_slot)(dl_view*, int64_t);
+static int32_t (*s_dl_view_kind)(dl_view*, int64_t);
+
 void dl_runtime_init(dl_post_fn post, void* reserved) { s_dl_runtime_init(post, reserved); }
 void dl_value_free(dl_value* v) { s_dl_value_free(v); }
 void dl_handle_release(dl_handle* h) { s_dl_handle_release(h); }
@@ -27,6 +34,13 @@ const char* dl_error_message(dl_error* e) { return s_dl_error_message(e); }
 int32_t dl_error_kind(dl_error* e) { return s_dl_error_kind(e); }
 void dl_error_release(dl_error* e) { s_dl_error_release(e); }
 void dl_view_key_into(dl_view* v, int64_t i, dl_value* out) { s_dl_view_key_into(v, i, out); }
+
+dl_view* dl_list_collect(dl_list* l, const dl_list_callbacks* c, void* ctx) { return s_dl_list_collect(l, c, ctx); }
+void dl_view_release(dl_view* v) { s_dl_view_release(v); }
+void dl_list_release(dl_list* l) { s_dl_list_release(l); }
+int64_t dl_view_count(dl_view* v) { return s_dl_view_count(v); }
+dl_slot dl_view_slot(dl_view* v, int64_t i) { return s_dl_view_slot(v, i); }
+int32_t dl_view_kind(dl_view* v, int64_t i) { return s_dl_view_kind(v, i); }
 
 #define DL_BIND(n) if (strcmp(name, #n) == 0) { s_##n = (__typeof__(s_##n))fn; return 1; }
 
@@ -39,5 +53,11 @@ int dl_test_bind(const char* name, void* fn) {
     DL_BIND(dl_error_kind)
     DL_BIND(dl_error_release)
     DL_BIND(dl_view_key_into)
+    DL_BIND(dl_list_collect)
+    DL_BIND(dl_view_release)
+    DL_BIND(dl_list_release)
+    DL_BIND(dl_view_count)
+    DL_BIND(dl_view_slot)
+    DL_BIND(dl_view_kind)
     return 0;
 }

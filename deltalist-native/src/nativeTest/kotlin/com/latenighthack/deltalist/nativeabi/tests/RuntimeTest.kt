@@ -106,23 +106,6 @@ class ValueTest {
     }
 
     @Test
-    fun keyReturnedByValueThroughTheInlineWrapper() {
-        // dl_view_key is `static inline` in deltalist.h over the exported dl_view_key_into (see the header comment).
-        val view: CPointer<cnames.structs.dl_view_s>? = null
-        memScoped {
-            val int = dl_view_key(view, 4).getPointer(this).pointed
-            assertEquals(dl_kind.DL_INT, int.kind)
-            assertEquals(40L, int.i)
-            val text = alloc<dl_value>()
-            dl_view_key(view, 3).place(text.ptr)
-            assertEquals(dl_kind.DL_STRING, text.kind)
-            assertEquals("key-3", text.bytes.ptr!!.readBytes(text.bytes.len.toInt()).decodeToString())
-            dl_value_free(text.ptr)
-            assertEquals(dl_kind.DL_NULL, text.kind)
-        }
-    }
-
-    @Test
     fun scalarsAndBytes() = memScoped {
         val v = alloc<dl_value>()
         valueInt(v.ptr, -42)
