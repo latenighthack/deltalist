@@ -129,34 +129,87 @@ void       dl_view_visible_range(dl_view*, int64_t first, int64_t last);
  * Sectioned lists
  * ---------------------------------------------------------------------------------------------- */
 
-typedef struct dl_slist_s dl_slist;   /* a sectioned source */
+typedef struct dl_slist_s dl_slist;   /* a sectioned source; not collected until dl_sectioned_collect */
 typedef struct dl_sview_s dl_sview;   /* one collection of a sectioned source */
 
+/* Values of the `op` argument of dl_sectioned_callbacks.items, with the meaning of its `a` and `b`. */
+typedef enum {
+    DL_ITEMS_INSERT = 0,   /* a = index, b = count */
+    DL_ITEMS_REMOVE = 1,   /* a = index, b = count */
+    DL_ITEMS_MOVE = 2,     /* a = from, b = to: a single item; remove at `from`, then insert at `to` */
+    DL_ITEMS_UPDATE = 3    /* a = index, b = count */
+} dl_items_op;
+
+/*
+ * Running coordinates, as for dl_list_callbacks. Between `begin` and `end` every index is relative to what the host
+ * has applied so far:
+ *  - sections_inserted / sections_removed / section_moved / section_updated: section indexes in the list of
+ *    sections after the previous callback. A multi-section move is delivered as single moves.
+ *  - items: `section` is the section's index in the list of sections as the host has it at that moment (a delta
+ *    changes either the sections or the items of one section, never both, so it is the section's index in the
+ *    current snapshot); a and b are item indexes in that section's list after the previous `items` callback.
+ *    A multi-item move is delivered as single moves.
+ * The host reads counts, kinds and keys of running positions right after a callback. Outside a delta, indexes are in
+ * the current snapshot.
+ *
+ * A section shows its contiguous loaded prefix: dl_sview_item_count is the length of the run of loaded items from
+ * position 0 (see SoftList), and `items` indexes are positions in it. Unloaded positions after the prefix are not
+ * visible to the host; to page a section in, call dl_sview_request_item at index dl_sview_item_count.
+ *
+ * Delivery: the first delivery, a reload, a change that does not fit the previous emission (invalid history), and
+ * a Sections change after which a surviving section would show a different number of rows, all arrive as `reload`.
+ * An item change that cannot be described to the host in terms of its visible rows (for example, paging that
+ * extends the loaded prefix) arrives as `section_updated(section)`: the host re-reads that section's header and all
+ * of its rows. `section_updated` is also how a section's header update arrives.
+ */
 typedef struct {
-    void (*begin)(void* ctx);
-    void (*reload)(void* ctx);
+    void (*begin)(void* ctx);                                   /* a delta starts */
+    void (*reload)(void* ctx);                                  /* everything changed; re-read all sections */
     void (*sections_inserted)(void* ctx, int64_t index, int64_t count);
     void (*sections_removed)(void* ctx, int64_t index, int64_t count);
-    void (*section_moved)(void* ctx, int64_t from, int64_t to);
-    void (*section_updated)(void* ctx, int64_t index);
-    void (*items)(void* ctx, int64_t section, int32_t op, int64_t a, int64_t b); /* op: insert, remove, move, update */
-    void (*end)(void* ctx);
-    void (*failed)(void* ctx, dl_error* error);
+    void (*section_moved)(void* ctx, int64_t from, int64_t to); /* single section */
+    void (*section_updated)(void* ctx, int64_t index);          /* header changed, or the section's rows must be re-read */
+    void (*items)(void* ctx, int64_t section, int32_t op, int64_t a, int64_t b); /* op: dl_items_op */
+    void (*end)(void* ctx);                                     /* the delta is complete */
+    void (*failed)(void* ctx, dl_error* error);                 /* source failed; owned by callee */
 } dl_sectioned_callbacks;
 
+/* Starts collecting on the UI dispatcher. The first delivery is always a reload. */
 dl_sview*  dl_sectioned_collect(dl_slist*, const dl_sectioned_callbacks*, void* ctx);
+/* Cancels collection (stopping callbacks before returning) and releases every lease the view still tracks. */
+void       dl_sview_release(dl_sview*);
+void       dl_slist_release(dl_slist*);
+
 int64_t    dl_sview_section_count(dl_sview*);
-/* SectionedStableIds.sectionKey. Same shape as dl_view_key: exported _into function plus inline wrapper. */
+/* SectionedStableIds.sectionKey: DL_INT. A section keeps its key through moves and updates; after a reload it keeps
+ * it when an equal header was present before. Same shape as dl_view_key: exported _into function plus inline wrapper. */
 void       dl_sview_section_key_into(dl_sview*, int64_t section, dl_value* out);
 static inline dl_value dl_sview_section_key(dl_sview* view, int64_t section) {
     dl_value out;
     dl_sview_section_key_into(view, section, &out);
     return out;
 }
-dl_lease*  dl_sview_acquire_header(dl_sview*, int64_t section);
-int32_t    dl_sview_header_kind(dl_sview*, int64_t section);
+int32_t    dl_sview_header_kind(dl_sview*, int64_t section);   /* -1 when out of range */
+/* The length of the section's contiguous loaded prefix: the rows the host shows. 0 when out of range. */
 int64_t    dl_sview_item_count(dl_sview*, int64_t section);
-/* Item functions mirror the flat ones with (section, index). */
+dl_slot    dl_sview_item_slot(dl_sview*, int64_t section, int64_t index);   /* LOADED inside the prefix, else NOT_LOADED */
+int32_t    dl_sview_item_kind(dl_sview*, int64_t section, int64_t index);   /* -1 when not loaded */
+/* SectionedStableIds.itemId: DL_INT, DL_NULL when not loaded or out of range. Follows an item through item moves and
+ * is new for an inserted item and, after a reload, for every item. */
+void       dl_sview_item_key_into(dl_sview*, int64_t section, int64_t index, dl_value* out);
+static inline dl_value dl_sview_item_key(dl_sview* view, int64_t section, int64_t index) {
+    dl_value out;
+    dl_sview_item_key_into(view, section, index, &out);
+    return out;
+}
+
+/* Declared, not yet exported (they need the lease machinery of the flat list functions). */
+dl_lease*  dl_sview_acquire_header(dl_sview*, int64_t section);                 /* pins the header; NULL when out of range */
+dl_lease*  dl_sview_acquire_item(dl_sview*, int64_t section, int64_t index);    /* pins; NULL when not loaded */
+void       dl_sview_request_item(dl_sview*, int64_t section, int64_t index);    /* requests an unloaded position (the next page) */
+/* There is no sectioned visible-range function: the host shows only each section's loaded prefix, so it has no
+ * unloaded rows on screen to report; it calls dl_sview_request_item(section, dl_sview_item_count(section)) when the
+ * section's end is on screen. */
 
 #ifdef __cplusplus
 }

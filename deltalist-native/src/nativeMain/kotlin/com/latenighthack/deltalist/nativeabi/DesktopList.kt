@@ -77,7 +77,7 @@ internal class CopiedCallbacks(c: dl_list_callbacks) {
 }
 
 /** Starts the collection body on the next turn of the host's loop, so callbacks never run inside dl_list_collect. */
-private object PostingDispatcher : CoroutineDispatcher() {
+internal object PostingDispatcher : CoroutineDispatcher() {
     override fun isDispatchNeeded(context: CoroutineContext): Boolean = true
     override fun dispatch(context: CoroutineContext, block: Runnable) = DesktopDispatchers.Main.dispatch(context, block)
 }
@@ -288,8 +288,11 @@ internal class DesktopView(
  * and enums (by name) become DL_STRING; any other type (Double, Boolean, UUID, data classes, ...) becomes DL_STRING of
  * its `toString()`. A key's DL_STRING form must be unique among the list's rows, as the key itself must.
  */
-internal fun writeViewKey(view: DesktopView, index: Long, out: CPointer<dl_value>) {
-    when (val key = view.keyAt(index)) {
+internal fun writeViewKey(view: DesktopView, index: Long, out: CPointer<dl_value>) = writeKey(view.keyAt(index), out)
+
+/** The key-to-`dl_value` mapping documented on [writeViewKey]; null writes DL_NULL. */
+internal fun writeKey(key: Any?, out: CPointer<dl_value>) {
+    when (key) {
         null -> out.setNull()
         is Long -> out.setInt(key)
         is Int -> out.setInt(key.toLong())

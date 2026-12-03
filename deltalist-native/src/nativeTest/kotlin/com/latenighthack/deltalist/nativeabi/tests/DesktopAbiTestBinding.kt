@@ -21,6 +21,16 @@ import com.latenighthack.deltalist.nativeabi.dl_view_key_into
 import com.latenighthack.deltalist.nativeabi.dl_view_kind
 import com.latenighthack.deltalist.nativeabi.dl_view_release
 import com.latenighthack.deltalist.nativeabi.dl_view_slot
+import com.latenighthack.deltalist.nativeabi.dl_sectioned_collect
+import com.latenighthack.deltalist.nativeabi.dl_sview_release
+import com.latenighthack.deltalist.nativeabi.dl_slist_release
+import com.latenighthack.deltalist.nativeabi.dl_sview_section_count
+import com.latenighthack.deltalist.nativeabi.dl_sview_section_key_into
+import com.latenighthack.deltalist.nativeabi.dl_sview_header_kind
+import com.latenighthack.deltalist.nativeabi.dl_sview_item_count
+import com.latenighthack.deltalist.nativeabi.dl_sview_item_slot
+import com.latenighthack.deltalist.nativeabi.dl_sview_item_kind
+import com.latenighthack.deltalist.nativeabi.dl_sview_item_key_into
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -60,5 +70,15 @@ internal object DesktopAbiTestBinding {
         bind("dl_lease_release", staticCFunction(::dl_lease_release))
         bind("dl_view_request", staticCFunction(::dl_view_request))
         bind("dl_view_visible_range", staticCFunction(::dl_view_visible_range))
+        bind("dl_sectioned_collect", staticCFunction(::dl_sectioned_collect))
+        bind("dl_sview_release", staticCFunction(::dl_sview_release))
+        bind("dl_slist_release", staticCFunction(::dl_slist_release))
+        bind("dl_sview_section_count", staticCFunction(::dl_sview_section_count))
+        bind("dl_sview_section_key_into", staticCFunction(::dl_sview_section_key_into))
+        bind("dl_sview_header_kind", staticCFunction(::dl_sview_header_kind))
+        bind("dl_sview_item_count", staticCFunction(::dl_sview_item_count))
+        bind("dl_sview_item_slot", staticCFunction(::dl_sview_item_slot))
+        bind("dl_sview_item_kind", staticCFunction(::dl_sview_item_kind))
+        bind("dl_sview_item_key_into", staticCFunction(::dl_sview_item_key_into))
     }
 }
