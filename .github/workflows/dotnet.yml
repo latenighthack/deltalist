@@ -131,9 +131,16 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Set up .NET 8
+        id: dotnet
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+
+      # The runner also has a newer preinstalled SDK, which `dotnet` would pick. Under the .NET SDK, the Windows App
+      # SDK loads its PRI tasks from <sdk>\Microsoft\VisualStudio\v$(VisualStudioVersion)\AppxPackage; SDK 8 ships them
+      # (v17.0), SDK 11 does not (v18.0), so the WinUI build fails there. Pin this job to the SDK just installed.
+      - name: Pin the .NET 8 SDK
+        run: dotnet new globaljson --sdk-version "${{ steps.dotnet.outputs.dotnet-version }}" --force && dotnet --version
 
       - name: Cache NuGet packages
         uses: actions/cache@v4
