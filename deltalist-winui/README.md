@@ -36,6 +36,20 @@ dotnet build src/Latenighthack.DeltaList.WinUI -p:EnableWindowsTargeting=true -t
 
 Pack Core anywhere with `dotnet pack src/Latenighthack.DeltaList.Core -c Release -o /tmp/dl-nupkg`.
 
+## CI
+
+`.github/workflows/dotnet.yml` runs three jobs, all on .NET 8 (no roll-forward) and all uploading TRX results:
+
+- `core-macos` (macos-latest, arm64): links the macOS debug shared library with Gradle, then runs
+  `dotnet test DeltaList.Core.slnf` in Debug and Release.
+- `core-linux` (ubuntu-latest, x64): links the linuxX64 library and runs the Core tests with
+  `DELTALIST_TEST_NATIVE_LIBRARY` pointing at the `.so`.
+- `windows` (windows-latest, x64): links the mingwX64 `deltalist_native.dll`, runs the Core tests, builds the full
+  `DeltaList.sln` (WinUI library and test app, `Platform=x64`), packs both packages into the `deltalist-winui-nupkg`
+  artifact, and runs the unpackaged WinUI test app with `dotnet test`. Inconclusive tests do not fail the job.
+
+When the shared demo-native test library lands, the jobs switch to it through the same variable.
+
 ## Needs Windows
 
 Building and packing the WinUI project (PRI and XAML tasks), the WinUI test app, and checking real control behavior

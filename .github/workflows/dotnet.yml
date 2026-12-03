@@ -1,0 +1,184 @@
+name: WinUI adapter (.NET)
+
+# Tests for deltalist-winui: the .NET Core assembly against the real Kotlin/Native shared library on macOS, Linux and
+# Windows, plus the WinUI library, its unit-test app and the NuGet packages on Windows.
+#
+# The native library under test is the deltalist-native debug shared library, handed to the tests through
+# DELTALIST_TEST_NATIVE_LIBRARY (absolute path). Once the shared demo-native test library lands, only the Gradle task
+# and that variable change; the test projects stay as they are.
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+concurrency:
+  group: dotnet-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  core-macos:
+    name: Core tests (macOS arm64, .NET 8)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('deltalist-winui/**/*.csproj', 'deltalist-winui/Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Link the native library
+        run: ./gradlew :deltalist-native:linkDeltalist_nativeDebugSharedMacosArm64 --stacktrace
+
+      # The test project's default library path is the macOS debug build, so no variable is needed here.
+      # No DOTNET_ROLL_FORWARD: the net8.0 tests run on the .NET 8 runtime.
+      - name: Test (Debug)
+        run: dotnet test deltalist-winui/DeltaList.Core.slnf -c Debug --logger "trx;LogFileName=core-macos-debug.trx" --results-directory TestResults
+
+      - name: Test (Release)
+        run: dotnet test deltalist-winui/DeltaList.Core.slnf -c Release --logger "trx;LogFileName=core-macos-release.trx" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-core-macos-trx
+          path: TestResults/*.trx
+          if-no-files-found: ignore
+
+  core-linux:
+    name: Core tests (Linux x64, .NET 8)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('deltalist-winui/**/*.csproj', 'deltalist-winui/Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Link the native library
+        run: ./gradlew :deltalist-native:linkDeltalist_nativeDebugSharedLinuxX64 --stacktrace
+
+      - name: Test
+        env:
+          DELTALIST_TEST_NATIVE_LIBRARY: ${{ github.workspace }}/deltalist-native/build/bin/linuxX64/deltalist_nativeDebugShared/libdeltalist_native.so
+        run: dotnet test deltalist-winui/DeltaList.Core.slnf -c Debug --logger "trx;LogFileName=core-linux.trx" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-core-linux-trx
+          path: TestResults/*.trx
+          if-no-files-found: ignore
+
+  windows:
+    name: Core + WinUI (Windows x64, .NET 8)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      DELTALIST_TEST_NATIVE_LIBRARY: ${{ github.workspace }}\deltalist-native\build\bin\mingwX64\deltalist_nativeDebugShared\deltalist_native.dll
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('deltalist-winui/**/*.csproj', 'deltalist-winui/Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Link the native library (mingwX64, native Windows host)
+        run: ./gradlew :deltalist-native:linkDeltalist_nativeDebugSharedMingwX64 --stacktrace
+
+      - name: Core tests
+        run: dotnet test deltalist-winui/DeltaList.Core.slnf -c Debug --logger "trx;LogFileName=core-windows.trx" --results-directory TestResults
+
+      - name: Build the full solution (WinUI library and test app)
+        run: dotnet build deltalist-winui/DeltaList.sln -c Release -p:Platform=x64
+
+      # Both packages are packed from the Release build above.
+      - name: Pack NuGet packages
+        run: |
+          dotnet pack deltalist-winui/src/Latenighthack.DeltaList.Core -c Release -o nupkg
+          dotnet pack deltalist-winui/src/Latenighthack.DeltaList.WinUI -c Release -p:Platform=x64 -o nupkg
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: deltalist-winui-nupkg
+          path: |
+            nupkg/*.nupkg
+            nupkg/*.snupkg
+          if-no-files-found: error
+
+      # The test app is an unpackaged (WindowsPackageType=None), self-contained WinUI 3 app with its own entry point
+      # (DISABLE_XAML_GENERATED_MAIN), built with Microsoft.NET.Test.Sdk and the MSTest adapter. The VSTest host
+      # starts the exe, which runs the tests on a real XAML UI thread, so plain `dotnet test` works and no MSIX
+      # deployment or vstest.console is needed. Tests that report Inconclusive (data source not wired yet) are
+      # skipped by VSTest and do not fail the run.
+      - name: WinUI unit tests
+        run: dotnet test deltalist-winui/tests/Latenighthack.DeltaList.WinUI.Tests -c Release -p:Platform=x64 --no-build --logger "trx;LogFileName=winui-windows.trx" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-windows-trx
+          path: TestResults/*.trx
+          if-no-files-found: ignore
