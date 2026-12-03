@@ -12,8 +12,9 @@ class ViewModelListModel : public DeltaListModel
 {
     Q_OBJECT
     QML_ELEMENT
+    QML_UNCREATABLE("Created in C++")
 public:
-    explicit ViewModelListModel(QObject *parent = nullptr);
+    explicit ViewModelListModel(dl_list *source, QObject *parent = nullptr);
     ~ViewModelListModel() override;
 
 };

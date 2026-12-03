@@ -2,8 +2,8 @@
 
 namespace deltalist {
 
-ViewModelListModel::ViewModelListModel(QObject *parent)
-    : DeltaListModel(parent)
+ViewModelListModel::ViewModelListModel(dl_list *source, QObject *parent)
+    : DeltaListModel(source, parent)
 {
 }
 
