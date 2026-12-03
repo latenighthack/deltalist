@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Latenighthack.DeltaList.Core</AssemblyName>
+    <RootNamespace>Latenighthack.DeltaList</RootNamespace>
+    <PackageId>Latenighthack.DeltaList.Core</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <NoWarn>$(NoWarn);NU5129</NoWarn> <!-- packaging readme advice from newer SDKs -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Latenighthack.DeltaList.Core.Tests" />
+    <InternalsVisibleTo Include="Latenighthack.DeltaList.WinUI" />
+  </ItemGroup>
+
+  <!-- The same file is the package's build/ and buildTransitive/ import, named after the package id. -->
+  <ItemGroup>
+    <None Update="build\Latenighthack.DeltaList.Core.targets" Pack="true" PackagePath="build/Latenighthack.DeltaList.Core.targets;buildTransitive/Latenighthack.DeltaList.Core.targets" />
+  </ItemGroup>
+
+</Project>

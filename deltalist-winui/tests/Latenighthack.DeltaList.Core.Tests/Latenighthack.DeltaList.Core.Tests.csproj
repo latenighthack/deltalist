@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Latenighthack.DeltaList.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- The native library under test: DeltaListNativeLibrary, else DELTALIST_TEST_NATIVE_LIBRARY, else the macOS debug build. -->
+    <DeltaListNativeLibrary Condition="'$(DeltaListNativeLibrary)' == ''">$(DELTALIST_TEST_NATIVE_LIBRARY)</DeltaListNativeLibrary>
+    <DeltaListNativeLibrary Condition="'$(DeltaListNativeLibrary)' == ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', '..', 'deltalist-native', 'build', 'bin', 'macosArm64', 'deltalist_nativeDebugShared', 'libdeltalist_native.dylib'))</DeltaListNativeLibrary>
+    <DeltaListHeaderPath>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', '..', 'deltalist-native', 'src', 'nativeInterop', 'cinterop', 'deltalist.h'))</DeltaListHeaderPath>
+  </PropertyGroup>
+
+  <!-- The same mechanism an app uses: the package's .targets turn DeltaListNativeLibrary into a runtimeconfig option. -->
+  <Import Project="..\..\src\Latenighthack.DeltaList.Core\build\Latenighthack.DeltaList.Core.targets" />
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>DeltaListHeader</_Parameter1>
+      <_Parameter2>$(DeltaListHeaderPath)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Latenighthack.DeltaList.Core\Latenighthack.DeltaList.Core.csproj" />
+  </ItemGroup>
+
+</Project>

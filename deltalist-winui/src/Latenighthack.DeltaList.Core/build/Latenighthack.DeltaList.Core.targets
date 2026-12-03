@@ -1,0 +1,10 @@
+<Project>
+  <!--
+    The native library is the app's own library (basekit's bundle sets DeltaListNativeLibrary to its file name or path).
+    Surface it to the runtime as an AppContext switch, read by Latenighthack.DeltaList.Interop.NativeLibraryResolver.
+  -->
+  <ItemGroup Condition="'$(DeltaListNativeLibrary)' != ''">
+    <RuntimeHostConfigurationOption Include="Latenighthack.DeltaList.NativeLibrary"
+                                    Value="$(DeltaListNativeLibrary)" />
+  </ItemGroup>
+</Project>

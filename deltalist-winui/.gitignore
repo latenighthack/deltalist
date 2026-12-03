@@ -1,0 +1,4 @@
+bin/
+obj/
+# the package .targets live in a directory named build/, which the repo-wide ignore would hide
+!/src/*/build/
