@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds libdeltalist_demo with Gradle, configures and builds the deltalist-qt tests with CMake, and runs them with CTest.
+# Builds libdeltalist_demo with Gradle, configures and builds the deltalist-qt tests with CMake, and runs them with CTest:
+# first the unit tests (fake ABI, label `unit`), then the suites against the library (label `native`).
 #
 # Usage: deltalist-qt/tests/run-tests.sh [extra ctest args]
 #   macOS arm64 and Linux x64 hosts. Needs Qt 6.8+ (Core, Gui, Qml, Quick, Test, QuickTest) and its QML modules
@@ -36,4 +37,7 @@ cmake -S "$repo/deltalist-qt" -B "$build" \
   ${prefix:+-DCMAKE_PREFIX_PATH="$prefix"}
 cmake --build "$build" --parallel
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
-ctest --test-dir "$build" --output-on-failure "$@"
+echo "== unit tests (fake ABI)"
+ctest --test-dir "$build" -L unit --output-on-failure "$@"
+echo "== native tests (libdeltalist_demo)"
+ctest --test-dir "$build" -L native --output-on-failure "$@"

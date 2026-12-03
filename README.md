@@ -623,7 +623,9 @@ ListView {
 **Testing.** `deltalist-qt/tests/run-tests.sh` runs the Qt Test and Qt Quick Test suites against
 the `:demo-native` library on a macOS arm64 or Linux x64 host. `deltalist-qt/ci/linux-test.sh` runs
 them with Qt 6.8 in Docker (`linux/amd64`); build the library first with
-`./gradlew :demo-native:linkDeltalist_demoDebugSharedLinuxX64`.
+`./gradlew :demo-native:linkDeltalist_demoDebugSharedLinuxX64`. Both scripts first run unit tests
+against a fake of the C ABI, which need no Kotlin library:
+`cmake -S deltalist-qt -B build -DDELTALIST_QT_BUILD_TESTS=ON && cmake --build build && ctest --test-dir build -L unit`.
 
 **Demo.** `demo-qt` shows the flat, paginated, sectioned and empty-row demo lists of
 `:demo-native`. It is a CMake project, not a Gradle module. On macOS with Homebrew's Qt:

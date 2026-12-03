@@ -215,7 +215,7 @@ jobs:
       - name: Build the test shared library (linuxX64)
         run: ./gradlew :demo-native:linkDeltalist_demoDebugSharedLinuxX64 --stacktrace
 
-      - name: Qt Test and Qt Quick Test suites in Docker (debian:trixie)
+      - name: Unit tests, then Qt Test and Qt Quick Test suites, in Docker (debian:trixie)
         run: deltalist-qt/ci/linux-test.sh linux/amd64
 
   # The sources zip must compile (-Wall -Wextra -Werror) with Qt 6.8 on arm64 too.
@@ -260,5 +260,5 @@ jobs:
       - name: Install Qt
         run: brew install qt
 
-      - name: Build the test library, build and run the Qt suites
+      - name: Build the test library, then run the unit tests and the Qt suites
         run: DELTALIST_QT_PREFIX="$(brew --prefix qt)" deltalist-qt/tests/run-tests.sh

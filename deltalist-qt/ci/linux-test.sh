@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs the deltalist-qt Qt Test and Qt Quick Test suites on Linux (Qt 6.8 from Debian trixie) in a Docker container.
+# Runs the deltalist-qt unit tests (fake ABI) and then the Qt Test and Qt Quick Test suites against libdeltalist_demo,
+# on Linux (Qt 6.8 from Debian trixie) in a Docker container.
 #
 # Usage: deltalist-qt/ci/linux-test.sh [linux/amd64]
 #   Build the Linux x64 test library first:  ./gradlew :demo-native:linkDeltalist_demoDebugSharedLinuxX64
@@ -32,5 +33,6 @@ docker run --rm --platform "$platform" \
       -DDELTALIST_DEMO_LIBRARY=/demolib/libdeltalist_demo.so
     cmake --build /tmp/build --parallel
     export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
-    ctest --test-dir /tmp/build --output-on-failure
+    ctest --test-dir /tmp/build -L unit --no-tests=error --output-on-failure
+    ctest --test-dir /tmp/build -L native --no-tests=error --output-on-failure
     echo "== OK"'

@@ -1,14 +1,31 @@
-# deltalist-qt tests: Qt Test (C++) suites and a Qt Quick Test (QML) suite, run against libdeltalist_demo (the Kotlin/Native
-# shared library built by :demo-native, which exports every dl_ function plus the demo_/dltest_ functions).
+# deltalist-qt tests, in two sets:
+#  - unit (label `unit`, unit/): Qt Test suites against an in-memory fake of the dl_ ABI. No Kotlin library needed:
+#      cmake -S deltalist-qt -B build -DDELTALIST_QT_BUILD_TESTS=ON && cmake --build build && ctest --test-dir build -L unit
+#  - native (label `native`): Qt Test (C++) suites and a Qt Quick Test (QML) suite against libdeltalist_demo (the
+#    Kotlin/Native shared library built by :demo-native, which exports every dl_ function plus demo_/dltest_ ones).
+#    Built only when DELTALIST_DEMO_LIBRARY is set (a path that does not exist is an error):
+#      cmake -S deltalist-qt -B build -DDELTALIST_QT_BUILD_TESTS=ON -DDELTALIST_DEMO_LIBRARY=<path to libdeltalist_demo.dylib|.so>
+#      cmake --build build && ctest --test-dir build --output-on-failure
 #
-#   cmake -S deltalist-qt -B build -DDELTALIST_QT_BUILD_TESTS=ON -DDELTALIST_DEMO_LIBRARY=<path to libdeltalist_demo.dylib|.so>
-#   cmake --build build && ctest --test-dir build --output-on-failure
-#
-# tests/run-tests.sh does all of this on the host (building the library with Gradle first).
+# tests/run-tests.sh builds the library with Gradle and runs both sets on the host.
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Test QuickTest Gui)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Test Gui)
+
+set(CMAKE_AUTOMOC ON)
+# Offscreen platform, software scene graph: no display or GPU needed.
+set(DELTALIST_TEST_ENV "QT_QPA_PLATFORM=offscreen" "QT_QUICK_BACKEND=software" "QT_LOGGING_RULES=qt.qml.typeresolution.cycle=false")
 
 set(DELTALIST_DEMO_LIBRARY "" CACHE FILEPATH "libdeltalist_demo.dylib / libdeltalist_demo.so built by ./gradlew :demo-native:linkDeltalist_demoDebugShared<Target>")
+
+add_subdirectory(unit)
+
+if(NOT DELTALIST_DEMO_LIBRARY)
+    message(STATUS "deltalist-qt tests: DELTALIST_DEMO_LIBRARY not set; building the unit tests only")
+    return()
+endif()
+
+find_package(Qt6 6.8 REQUIRED COMPONENTS QuickTest)
+
 set(DELTALIST_DEMO_INCLUDE_DIR "" CACHE PATH "Directory containing deltalist_demo.h")
 if(NOT DELTALIST_DEMO_INCLUDE_DIR)
     set(_dl_demo_inc "${CMAKE_CURRENT_LIST_DIR}/../../demo-native/include")
@@ -34,11 +51,7 @@ if(NOT APPLE)
 endif()
 get_filename_component(_dl_demo_dir "${DELTALIST_DEMO_LIBRARY}" DIRECTORY)
 
-set(CMAKE_AUTOMOC ON)
 set(CMAKE_BUILD_RPATH "${_dl_demo_dir}")
-
-# Offscreen platform, software scene graph: no display or GPU needed.
-set(DELTALIST_TEST_ENV "QT_QPA_PLATFORM=offscreen" "QT_QUICK_BACKEND=software" "QT_LOGGING_RULES=qt.qml.typeresolution.cycle=false")
 
 add_library(deltalist_test_support STATIC support/DlTestSupport.cpp support/DlTestSupport.h)
 target_include_directories(deltalist_test_support PUBLIC support)
@@ -49,7 +62,7 @@ function(deltalist_add_qt_test name)
     add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE deltalist_test_support)
     add_test(NAME ${name} COMMAND ${name})
-    set_tests_properties(${name} PROPERTIES ENVIRONMENT "${DELTALIST_TEST_ENV}" TIMEOUT 1500)
+    set_tests_properties(${name} PROPERTIES LABELS native ENVIRONMENT "${DELTALIST_TEST_ENV}" TIMEOUT 1500)
 endfunction()
 
 deltalist_add_qt_test(tst_deltalistmodel)
@@ -64,4 +77,4 @@ target_compile_definitions(tst_qml PRIVATE
 file(GLOB _dl_qml_tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_*.qml")
 set_property(TARGET tst_qml APPEND PROPERTY LINK_DEPENDS ${_dl_qml_tests})
 add_test(NAME tst_qml COMMAND tst_qml)
-set_tests_properties(tst_qml PROPERTIES ENVIRONMENT "${DELTALIST_TEST_ENV}" TIMEOUT 1500)
+set_tests_properties(tst_qml PROPERTIES LABELS native ENVIRONMENT "${DELTALIST_TEST_ENV}" TIMEOUT 1500)
