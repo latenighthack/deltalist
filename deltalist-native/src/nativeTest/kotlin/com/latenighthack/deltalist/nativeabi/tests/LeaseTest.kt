@@ -13,12 +13,15 @@ import com.latenighthack.deltalist.SoftValue
 import com.latenighthack.deltalist.nativeabi.c.*
 import com.latenighthack.deltalist.nativeabi.forDesktop
 import com.latenighthack.deltalist.nativeabi.itemOf
+import com.latenighthack.deltalist.nativeabi.itemOrNull
 import com.latenighthack.deltalist.operators.concat
 import com.latenighthack.deltalist.operators.ifEmpty
 import com.latenighthack.deltalist.operators.lazyMap
+import cnames.structs.dl_handle_s
 import cnames.structs.dl_lease_s
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.reinterpret
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlin.concurrent.AtomicInt
@@ -98,6 +101,27 @@ class LeaseTest {
         assertNull(dl_view_acquire(null, 0))
         dl_lease_release(lease)
         assertNull(dl_lease_item(lease), "the item handle is gone with the lease")
+        c.release()
+    }
+
+    @Test
+    fun itemOrNullReadsOnlyLiveItemHandlesOfTheRightType() {
+        val none: CPointer<dl_handle_s>? = null
+        assertNull(none.itemOrNull<Any>(), "NULL")
+        val src = Src()
+        val c = collect(src.flow.forDesktop())
+        src.reload(a)
+        TestHost.runUntilIdle()
+        val lease = dl_view_acquire(c.view, 1)!!
+        val handle = dl_lease_item(lease)!!
+        assertEquals(20, handle.itemOrNull<Int>())
+        assertEquals(20, handle.itemOrNull<Any>(), "a supertype")
+        assertNull(handle.itemOrNull<String>(), "wrong type")
+        assertNull(lease.reinterpret<dl_handle_s>().itemOrNull<Any>(), "a dl_lease*")
+        assertNull(c.view.reinterpret<dl_handle_s>().itemOrNull<Any>(), "a dl_view*")
+        assertNull(c.list.reinterpret<dl_handle_s>().itemOrNull<Any>(), "a dl_list*")
+        dl_lease_release(lease)
+        assertNull(handle.itemOrNull<Int>(), "released with its lease")
         c.release()
     }
 

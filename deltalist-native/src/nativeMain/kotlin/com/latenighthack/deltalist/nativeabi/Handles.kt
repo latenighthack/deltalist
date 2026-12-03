@@ -80,6 +80,21 @@ internal fun itemHandle(item: Any): CPointer<dl_handle_s> = Handles.create(Handl
 
 internal fun <T : Any> itemOf(handle: CPointer<dl_handle_s>?): T? = Handles.get(handle, HandleKind.Item)
 
+/**
+ * The Kotlin item a `dl_handle*` refers to (for example from `dl_lease_item`, or the `h` of a `DL_HANDLE` value),
+ * for the app's own exported functions. Null for NULL, a released handle (including the handle of a released lease),
+ * a pointer that is a handle of another kind, or an item that is not a [T]. The handle stays owned by whoever owned it.
+ * UI thread only, like every `dl_` function.
+ */
+public inline fun <reified T : Any> CPointer<dl_handle_s>?.itemOrNull(): T? = anyItemOrNull(this) as? T
+
+/** The untyped lookup behind [itemOrNull]; public in the binary so that its inline body can call it. */
+@PublishedApi
+internal fun anyItemOrNull(handle: CPointer<dl_handle_s>?): Any? {
+    checkUiThread("itemOrNull")
+    return itemOf<Any>(handle)
+}
+
 @CName("dl_handle_release")
 public fun dl_handle_release(handle: CPointer<dl_handle_s>?) {
     exported("dl_handle_release", Unit) { Handles.release(handle, "dl_handle_release") }

@@ -23,8 +23,8 @@ The `demo-*` modules are not published.
 (`deltalist-core-linuxx64`, `-linuxarm64`, `-mingwx64`). `deltalist-native` publishes klibs
 for `macosArm64`, `linuxX64`, `linuxArm64` and `mingwX64`. Each target publication also carries
 a `-cinterop-deltalist.klib`, which a consumer's Kotlin code needs for the C types
-(`dl_list_s`, `dl_slist_s`) used by `toHandle()`. Windows ARM64 is not published
-(Kotlin/Native has no `mingwArm64`). Apps build their own single Kotlin/Native shared library;
+(`dl_list_s`, `dl_slist_s`) used by `toHandle()`, and `dl_handle_s` for `itemOrNull`. Windows
+ARM64 is not published (Kotlin/Native has no `mingwArm64`). Apps build their own single Kotlin/Native shared library;
 no shared library is published.
 
 The root `deltalist-native` publication also carries `deltalist-native-<version>-headers.zip`
