@@ -177,8 +177,10 @@ jobs:
       # starts the exe, which runs the tests on a real XAML UI thread, so plain `dotnet test` works and no MSIX
       # deployment or vstest.console is needed. Tests that report Inconclusive (data source not wired yet) are
       # skipped by VSTest and do not fail the run.
+      # No -p:Platform: the solution maps this project's Release|x64 to Release|Any CPU, so the build above wrote it to
+      # bin\Release\...\win-x64 (the RuntimeIdentifier is win-x64 either way), which is where --no-build must look.
       - name: WinUI unit tests
-        run: dotnet test deltalist-winui/tests/Latenighthack.DeltaList.WinUI.Tests -c Release -p:Platform=x64 --no-build --logger "trx;LogFileName=winui-windows.trx" --results-directory TestResults
+        run: dotnet test deltalist-winui/tests/Latenighthack.DeltaList.WinUI.Tests -c Release --no-build --logger "trx;LogFileName=winui-windows.trx" --results-directory TestResults
 
       - name: Upload test results
         if: always()
