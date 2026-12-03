@@ -29,6 +29,7 @@ rootProject.name = "deltalist"
 
 include(":deltalist-core")
 include(":deltalist-native")
+include(":deltalist-qt")
 include(":deltalist-android-recyclerview")
 include(":deltalist-android-compose")
 include(":deltalist-android-notifications")

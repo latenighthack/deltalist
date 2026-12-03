@@ -6,3 +6,4 @@ xcuserdata
 /.kotlin
 /.idea
 /.gradle
+/deltalist-qt/cmake-build-*
