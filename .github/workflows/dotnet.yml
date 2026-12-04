@@ -11,6 +11,7 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
 
 concurrency:
   group: dotnet-${{ github.ref }}
@@ -172,19 +173,32 @@ jobs:
             nupkg/*.snupkg
           if-no-files-found: error
 
-      # The test app is an unpackaged (WindowsPackageType=None), self-contained WinUI 3 app with its own entry point
-      # (DISABLE_XAML_GENERATED_MAIN), built with Microsoft.NET.Test.Sdk and the MSTest adapter. The VSTest host
-      # starts the exe, which runs the tests on a real XAML UI thread, so plain `dotnet test` works and no MSIX
-      # deployment or vstest.console is needed. Tests that report Inconclusive (data source not wired yet) are
-      # skipped by VSTest and do not fail the run.
+      # The test app is an unpackaged (WindowsPackageType=None), self-contained WinUI 3 console exe that is its own test
+      # host: Program.cs starts the WinUI app, and OnLaunched runs MSTest on Microsoft.Testing.Platform off the UI
+      # thread, so the tests run on a real XAML UI thread. (`dotnet test`/VSTest would load the dll into the plain
+      # testhost, where the WinUI app never launches.) The exe returns the platform's exit code, non-zero on failure.
       # No -p:Platform: the solution maps this project's Release|x64 to Release|Any CPU, so the build above wrote it to
-      # bin\Release\...\win-x64 (the RuntimeIdentifier is win-x64 either way), which is where --no-build must look.
-      # TEMPORARILY NON-BLOCKING. `dotnet test` loads this dll in the plain test host, so UnitTestApp never launches,
-      # UnitTestApp.MainWindow stays null and every test fails in Ui.Queue. The WinUI agent is fixing how the test app
-      # is launched on a temporary branch; remove continue-on-error when that lands. Build and pack above still block.
+      # bin\Release\...\win-x64.
       - name: WinUI unit tests
-        continue-on-error: true
-        run: dotnet test deltalist-winui/tests/Latenighthack.DeltaList.WinUI.Tests -c Release --no-build --logger "trx;LogFileName=winui-windows.trx" --results-directory TestResults
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path 'deltalist-winui/tests/Latenighthack.DeltaList.WinUI.Tests/bin/Release/net8.0-windows10.0.19041.0/win-x64/Latenighthack.DeltaList.WinUI.Tests.exe'
+          $results = Join-Path $env:GITHUB_WORKSPACE 'TestResults'
+          New-Item -ItemType Directory -Force $results | Out-Null
+          $p = Start-Process -FilePath $exe -Wait -PassThru -NoNewWindow -WorkingDirectory (Split-Path $exe) `
+            -ArgumentList '--report-trx', '--report-trx-filename', 'winui-windows.trx', '--results-directory', $results
+          Write-Host "exit code: $($p.ExitCode)"
+          $trx = Join-Path $results 'winui-windows.trx'
+          if (Test-Path $trx) {
+            $c = ([xml](Get-Content $trx)).TestRun.ResultSummary.Counters
+            Write-Host "WinUI tests: total=$($c.total) executed=$($c.executed) passed=$($c.passed) failed=$($c.failed) notExecuted=$($c.notExecuted)"
+            # Per-test outcome, and the MoveMode answers the delta-shape tests log through TestContext.
+            ([xml](Get-Content $trx)).TestRun.Results.UnitTestResult | ForEach-Object {
+              Write-Host ("  {0,-9} {1}" -f $_.outcome, $_.testName)
+              $_.Output.StdOut -split "`n" | Where-Object { $_ -match 'accepted' } | ForEach-Object { Write-Host "            $($_.Trim())" }
+            }
+          } else { Write-Host 'No TRX written' }
+          exit $p.ExitCode
 
       - name: Upload test results
         if: always()

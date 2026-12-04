@@ -54,7 +54,8 @@ Pack Core anywhere with `dotnet pack src/Latenighthack.DeltaList.Core -c Release
   `DELTALIST_TEST_NATIVE_LIBRARY` pointing at the `.so`.
 - `windows` (windows-latest, x64): links the mingwX64 `deltalist_demo.dll`, runs the Core tests, builds the full
   `DeltaList.sln` (WinUI library and test app, `Platform=x64`), packs both packages into the `deltalist-winui-nupkg`
-  artifact, and runs the unpackaged WinUI test app with `dotnet test`. Inconclusive tests do not fail the job.
+  artifact, and runs the unpackaged WinUI test app directly: it is its own test host (MSTest on Microsoft.Testing.Platform, started
+  from the WinUI `OnLaunched` off the UI thread), so the tests run on a real XAML UI thread; the exe's exit code fails the job.
 
 All three jobs build `:demo-native:linkDeltalist_demoDebugShared<Target>` and point `DELTALIST_TEST_NATIVE_LIBRARY` at
 that library (the macOS job uses the project default).

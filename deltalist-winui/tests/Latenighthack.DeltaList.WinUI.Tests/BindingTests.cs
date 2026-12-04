@@ -273,12 +273,17 @@ public class BindingTests
         await Ui.SettleAsync(list);
         var containers = Ui.Containers(list);
         Assert.IsTrue(containers.Count > 0);
+        // What a UI Automation client sees: the item peers the list's own peer exposes as its children. (A peer made
+        // standalone with CreatePeerForElement(container) is not attached to the list peer and reports -1.)
+        var listPeer = FrameworkElementAutomationPeer.CreatePeerForElement(list);
+        var itemPeers = listPeer.GetChildren().OfType<ItemAutomationPeer>().ToDictionary(p => p.Item, ReferenceEqualityComparer.Instance);
         foreach (var container in containers)
         {
-            var peer = FrameworkElementAutomationPeer.CreatePeerForElement(container);
             var index = list.IndexFromContainer(container);
-            Assert.AreEqual(index + 1, peer.GetPositionInSet(), $"position of row {index}");
-            Assert.AreEqual(500, peer.GetSizeOfSet(), $"set size at row {index}");
+            var item = list.ItemFromContainer(container);
+            Assert.IsTrue(itemPeers.TryGetValue(item, out var peer), $"item peer for row {index}");
+            Assert.AreEqual(index + 1, peer!.GetPositionInSet(), $"position of row {index}");
+            Assert.AreEqual(500, peer!.GetSizeOfSet(), $"set size at row {index}");
         }
     });
 
