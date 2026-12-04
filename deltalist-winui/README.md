@@ -57,8 +57,26 @@ Pack Core anywhere with `dotnet pack src/Latenighthack.DeltaList.Core -c Release
   artifact, and runs the unpackaged WinUI test app directly: it is its own test host (MSTest on Microsoft.Testing.Platform, started
   from the WinUI `OnLaunched` off the UI thread), so the tests run on a real XAML UI thread; the exe's exit code fails the job.
 
+After the solution build, the `windows` job also launches `demo-winui` (`.github/scripts/check-demo-winui.ps1`): it waits for
+the window, presses the Flat page's Add button through UI Automation (`FlatAddButton`), checks that the `FlatList` ListView
+shows a list item, saves a screenshot (artifact `demo-winui-screenshot`), closes the window and checks the exit code is 0.
+
 All three jobs build `:demo-native:linkDeltalist_demoDebugShared<Target>` and point `DELTALIST_TEST_NATIVE_LIBRARY` at
 that library (the macOS job uses the project default).
+
+## XamlControlsResources in unpackaged, self-contained apps
+
+An unpackaged (`WindowsPackageType=None`), self-contained (`WindowsAppSDKSelfContained=true`) WinUI 3 app must keep its
+application XAML in a file named `App.xaml`. The class can be called anything, but with the file renamed (the test app's
+was `UnitTestApp.xaml`) `<XamlControlsResources/>` in `Application.Resources` stops working: the first control that is
+created fails with `XamlParseException` 0x802B000A ("The text associated with this error code could not be found"), or
+"Cannot find a resource with the given key: AcrylicBackgroundFillColorDefaultBrush" when the dictionary is merged from
+code. CI bisected it on a minimal app (same csproj, same PRI contents, same Program.cs): renaming only the file, with
+any class name, reproduces the failure and renaming it back fixes it. The generated PRI is the same either way (it
+contains `Microsoft.UI.Xaml/Themes/themeresources.xbf`), so this is not a packaging problem; it is the XAML framework
+resolving the application dictionary by the `App.xaml` name. Fix: name the file `App.xaml` (and `App.xaml.cs`), as the
+WinUI templates do. This affects only the app, not the `Latenighthack.DeltaList.WinUI` library or its NuGet package.
+basekit's unpackaged apps should keep `App.xaml`.
 
 ## Needs Windows
 

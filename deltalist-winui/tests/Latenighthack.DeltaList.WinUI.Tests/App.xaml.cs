@@ -23,9 +23,6 @@ public partial class UnitTestApp : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         Console.WriteLine("OnLaunched");
-        // No XamlControlsResources: merging them (from App.xaml or in code) fails here with "Cannot find a resource with
-        // the given key: AcrylicBackgroundFillColorDefaultBrush" in this unpackaged, self-contained app. The controls'
-        // built-in default styles (generic.xaml) are enough for these tests.
         try { MainWindow = new UnitTestAppWindow(); }
         catch (Exception e) { Console.Error.WriteLine("Window creation failed hr=0x" + e.HResult.ToString("X8") + ": " + e); throw; }
         MainWindow.Activate();

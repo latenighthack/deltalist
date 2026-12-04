@@ -1,0 +1,14 @@
+<!-- This file must be named App.xaml: in an unpackaged app the Fluent theme resources (XamlControlsResources) only resolve
+     when the application XAML is App.xaml, whatever the class is called. See deltalist-winui/README.md. -->
+<Application
+    x:Class="Latenighthack.DeltaList.WinUI.Tests.UnitTestApp"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

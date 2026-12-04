@@ -47,6 +47,20 @@ and a JDK for Gradle.
 `DeltaListWinUI.Initialize(DispatcherQueue.GetForCurrentThread())` in `App.OnLaunched` finds it. Without the library the
 build warns and the app fails at startup.
 
+## CI check
+
+The `windows` job in `.github/workflows/dotnet.yml` builds this app with the solution, then runs
+`.github/scripts/check-demo-winui.ps1`: it launches the exe, waits for the main window, presses the Flat page's Add
+button (`AutomationId` `FlatAddButton`) through UI Automation, checks that the `FlatList` ListView shows a list item,
+saves a screenshot (artifact `demo-winui-screenshot`), closes the window and fails unless the process exits with code 0.
+It also fails if the process exits early or the window never appears. Keep those `AutomationId`s when editing the Flat page.
+
+## XamlControlsResources
+
+`App.xaml` loads `XamlControlsResources` for the Fluent control styles. In an unpackaged, self-contained app the
+application XAML file has to be called `App.xaml`: under another name (CI saw this with `UnitTestApp.xaml`) the theme
+resources fail to resolve (`XamlParseException` 0x802B000A). See `deltalist-winui/README.md`.
+
 The XAML compiler runs on Windows only; this project does not build on macOS or Linux.
 
 ## Known gap: item titles

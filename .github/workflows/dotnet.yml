@@ -158,6 +158,24 @@ jobs:
       - name: Build the full solution (WinUI library and test app)
         run: dotnet build deltalist-winui/DeltaList.sln -c Release -p:Platform=x64
 
+      # Launches the demo-winui exe built above, waits for its window and checks through UI Automation that the Flat page's
+      # ListView shows an item after Add is pressed; saves a screenshot and checks a clean exit on close.
+      - name: Launch demo-winui and check its list
+        shell: powershell
+        run: |
+          $exe = Get-ChildItem 'demo-winui/bin' -Recurse -Filter DeltaListDemoWinUI.exe | Where-Object { $_.FullName -match '\\Release\\' } | Select-Object -First 1
+          if (-not $exe) { throw 'DeltaListDemoWinUI.exe (Release) was not built' }
+          & .github/scripts/check-demo-winui.ps1 -Exe $exe.FullName -OutDir (Join-Path $env:GITHUB_WORKSPACE 'demo-check')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload the demo-winui screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-winui-screenshot
+          path: demo-check/*
+          if-no-files-found: warn
+
       # Both packages are packed from the Release build above.
       - name: Pack NuGet packages
         run: |

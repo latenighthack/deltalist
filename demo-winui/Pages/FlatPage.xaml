@@ -8,7 +8,7 @@
     Unloaded="OnUnloaded">
     <Grid RowDefinitions="Auto,*" Padding="16" RowSpacing="12">
         <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Content="Add" Click="OnAdd" />
+            <Button Content="Add" Click="OnAdd" AutomationProperties.AutomationId="FlatAddButton" />
             <Button Content="Add 5" Click="OnBatchAdd" />
             <Button Content="Remove first" Click="OnRemoveFirst" />
             <Button Content="Remove last" Click="OnRemoveLast" />
@@ -20,6 +20,7 @@
         </StackPanel>
 
         <ListView x:Name="List" Grid.Row="1"
+                  AutomationProperties.AutomationId="FlatList"
                   ItemsSource="{x:Bind Model.Items}"
                   dl:DeltaList.Enabled="True"
                   ItemTemplateSelector="{StaticResource ItemSelector}" />
